@@ -37,7 +37,7 @@ window.app = () => ({
   navEntries: [{ page: 'overview', label: 'Overview', icon: 'house' }, { page: 'itinerary', label: 'Itinerary', icon: 'map' }, { page: 'budget', label: 'Budget', icon: 'wallet' }, { page: 'checklist', label: 'Checklist', icon: 'list-checks' }, { page: 'recap', label: 'Rekap', icon: 'bar-chart-3' }],
   page: 'auth', trip: null, trips: [], itineraries: [], expenses: [], checklists: [], categories: [], members: [], selectedDay: '',
   tripFilter: 'all',
-  expenseDay: '', expenseCategory: '', loading: true, error: '', toast: '', sheet: '', form: {}, formError: '', saving: false, removing: false, deletingId: '', deletingEntryId: '', exporting: false, pushBusy: false, pushEnabled: false, pushMessage: '', online: navigator.onLine, requestId: 0, lastNavigationHash: '', trigger: null, initialForm: '',
+  expenseDay: '', expenseCategory: '', loading: true, error: '', toast: '', sheet: '', form: {}, formError: '', saving: false, removing: false, deletingId: '', deletingEntryId: '', exporting: false, pushBusy: false, pushEnabled: false, pushMessage: '', online: navigator.onLine, requestId: 0, syncRequestId: 0, lastNavigationHash: '', trigger: null, initialForm: '',
   confirmState: { open: false, title: '', message: '', confirmLabel: 'Lanjutkan', cancelLabel: 'Batal', tone: 'primary' }, confirmTrigger: null, confirmResolver: null,
   user: null, authMode: 'login', authEmail: '', authPassword: '', authConfirm: '', authDisplayName: '', authError: '', authNotice: '', authBusy: false, authShowPassword: false, categoryRows: [],
   pendingInviteToken: '', inviteToken: '', inviteDisplayName: '', inviteBusy: false, inviteError: '',
@@ -211,14 +211,14 @@ window.app = () => ({
       return
     }
     const tripId = this.trip.id
-    const reqId = ++this.requestId
+    const reqId = ++this.syncRequestId
     this.syncing = true
     try {
       const [trips, data] = await Promise.all([
         supabase && !this.user ? [] : repository.listTrips(),
         repository.getTrip(tripId)
       ])
-      if (reqId !== this.requestId || this.trip?.id !== tripId) return
+      if (reqId !== this.syncRequestId || this.trip?.id !== tripId || ['trips', 'auth', 'invite'].includes(this.page)) return
       this.trips = trips
       Object.assign(this, data)
       this.usingOfflineCache = false
@@ -237,7 +237,7 @@ window.app = () => ({
       }
       if (manual) this.notify('Data diperbarui.')
     } catch (error) {
-      if (reqId !== this.requestId) return
+      if (reqId !== this.syncRequestId || this.trip?.id !== tripId) return
       if (supabase && ['PGRST116', '42501'].includes(error.code)) {
         if (this.user?.id) clearOfflineCache(this.user.id)
         this.clearTripState()
@@ -248,7 +248,7 @@ window.app = () => ({
       }
       if (manual) this.notify(error.message)
     } finally {
-      if (reqId === this.requestId) { this.syncing = false; this.$nextTick(refreshIcons) }
+      if (reqId === this.syncRequestId) { this.syncing = false; this.$nextTick(refreshIcons) }
     }
   },
   async init() {
@@ -592,7 +592,10 @@ window.app = () => ({
         }
         if (kind === 'checklist' && !['Barang bawaan', 'Persiapan', 'Lainnya'].includes(f.group_name)) throw new Error('Kelompok tidak valid.')
         await repository.save(kind, f, this.categoryRows)
-        this.closeSheet(true); await this.navigate(); this.notify(demo ? 'Perubahan tersimpan di demo.' : 'Perubahan tersimpan.')
+        this.closeSheet(true)
+        if (this.trip?.id) await this.refreshCurrentTrip()
+        else await this.navigate()
+        this.notify(demo ? 'Perubahan tersimpan di demo.' : 'Perubahan tersimpan.')
       }
     } catch (error) {
       if (error.code === 'STALE_DATA') await this.refreshCurrentTrip()
@@ -615,7 +618,12 @@ window.app = () => ({
       : this.sheet === 'expense' ? `“${this.form.title}” senilai ${money(Number(this.form.amount))} akan dihapus permanen.` : `“${this.form.title}” akan dihapus dari checklist.`
     if (!(await this.ask({ title, message, confirmLabel: this.sheet === 'itinerary' ? 'Hapus kegiatan' : 'Hapus', tone: 'danger' }))) return
     this.saving = true; this.removing = true; this.formError = ''
-    try { await repository.remove(this.sheet, this.trip.id, this.form.id); this.closeSheet(true); await this.navigate(); this.notify(demo ? 'Item dihapus dari demo.' : 'Item dihapus.') }
+    try {
+      await repository.remove(this.sheet, this.trip.id, this.form.id)
+      this.closeSheet(true)
+      await this.refreshCurrentTrip()
+      this.notify(demo ? 'Item dihapus dari demo.' : 'Item dihapus.')
+    }
     catch (error) { this.formError = error.message }
     finally { this.saving = false; this.removing = false }
   },
@@ -821,7 +829,7 @@ window.app = () => ({
     this.deletingEntryId = item.id
     try {
       await repository.remove('itinerary', this.trip.id, item.id)
-      await this.navigate()
+      await this.refreshCurrentTrip()
       this.notify(demo ? (hadLinked ? 'Kegiatan dan biaya terkait dihapus dari demo.' : 'Kegiatan dihapus dari demo.') : (hadLinked ? 'Kegiatan dan biaya terkait dihapus.' : 'Kegiatan dihapus.'))
     } catch (error) { this.notify(error.message) }
     finally { this.deletingEntryId = ''; this.$nextTick(refreshIcons) }
