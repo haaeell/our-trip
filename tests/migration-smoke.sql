@@ -27,12 +27,6 @@ do $$ begin
   exception when insufficient_privilege then null; when raise_exception then
     if sqlerrm='trip_id kegiatan dapat diubah' then raise; end if;
   end;
-  begin
-    delete from public.itineraries where id=current_setting('test.activity_id')::uuid;
-    raise exception 'Kegiatan terkait biaya dapat dihapus';
-  exception when foreign_key_violation then null; when raise_exception then
-    if sqlerrm='Kegiatan terkait biaya dapat dihapus' then raise; end if;
-  end;
 end $$;
 do $$ begin
   begin
@@ -41,6 +35,23 @@ do $$ begin
   exception when raise_exception then
     if sqlerrm <> 'Tanggal baru mengeluarkan kegiatan yang sudah ada' then raise; end if;
   end;
+end $$;
+insert into public.itineraries(trip_id,category_id,activity_date,start_time,end_time,title)
+  values (:'trip_id', :'category_id','2026-12-25','13:00','14:00','Museum') returning id as cascade_activity_id \gset
+select set_config('test.cascade_activity_id', :'cascade_activity_id', false);
+insert into public.expenses(trip_id,category_id,itinerary_id,expense_date,title,amount)
+  values (:'trip_id', :'category_id', :'cascade_activity_id','2026-12-25','Tiket museum',50000);
+delete from public.itineraries where id=current_setting('test.cascade_activity_id')::uuid;
+do $$ begin
+  if exists(select 1 from public.expenses where itinerary_id=current_setting('test.cascade_activity_id')::uuid) then
+    raise exception 'Pengeluaran terkait tidak ikut terhapus';
+  end if;
+  if not exists(select 1 from public.expenses where trip_id=current_setting('test.trip_id')::uuid and title='Tiket') then
+    raise exception 'Pengeluaran tak terkait ikut terhapus';
+  end if;
+  if exists(select 1 from public.itineraries where id=current_setting('test.cascade_activity_id')::uuid) then
+    raise exception 'Kegiatan gagal dihapus';
+  end if;
 end $$;
 set request.jwt.claim.sub = '00000000-0000-0000-0000-000000000003';
 do $$ begin

@@ -21,7 +21,7 @@ Dokumen ini kontrak schema, bukan migration yang sudah dieksekusi. Codex membuat
 
 ### expenses
 - id PK; trip_id FK trips CASCADE; itinerary_id UUID nullable; category_id UUID NOT NULL; title text NOT NULL; amount bigint NOT NULL >0; expense_date date NOT NULL; notes text nullable; created_by UUID nullable FK auth.users ON DELETE SET NULL; created_at, updated_at.
-- composite FK (trip_id,itinerary_id) references itineraries(trip_id,id) NO ACTION; composite FK (trip_id,category_id) references expense_categories(trip_id,id) NO ACTION. Same-trip links enforced DB. expense_date boleh sebelum/sesudah trip, untuk booking dan biaya susulan. Index trip_id,expense_date; index trip_id,itinerary_id; index trip_id,category_id. Block direct delete itinerary/category when referenced; use deferrable NO ACTION or ordered transactional delete for whole trip. Test cascade behavior.
+- composite FK (trip_id,itinerary_id) references itineraries(trip_id,id) ON DELETE CASCADE; composite FK (trip_id,category_id) references expense_categories(trip_id,id) NO ACTION. Same-trip links enforced DB. expense_date boleh sebelum/sesudah trip, untuk booking dan biaya susulan. Index trip_id,expense_date; index trip_id,itinerary_id; index trip_id,category_id. Deleting an itinerary permanently deletes its linked expenses in the same transaction; unlinked expenses stay. Direct category delete remains blocked while referenced. Whole-trip deletion cascades all content atomically.
 
 ### checklists
 - id PK; trip_id FK trips CASCADE; title text NOT NULL; group_name text NOT NULL default 'Lainnya'; is_checked boolean NOT NULL default false; sort_order integer default 0; checked_at timestamptz nullable; checked_by UUID nullable FK auth.users ON DELETE SET NULL; created_at, updated_at.

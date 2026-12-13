@@ -11,7 +11,7 @@ Use local Supabase or isolated development project, never production. Setup A ow
 - A/B can select X and its content; C/anon cannot select, insert, update, delete X content even with known IDs. B cannot change settings, membership roles or remove owner. A can manage only X.
 - Reject insert/update with foreign category/itinerary from Y; reject changing trip_id/created_by. Reject invalid amounts, invalid dates, dates outside trip and start>=end. Reject owner leaving and duplicate membership.
 - RPC create atomic with exactly one owner, default categories. Owner invite generated once, expires, revoked and consumed token rejected; concurrent token use allows at most one new member. Outsider cannot enumerate members/invites. Invite does not grant access before acceptance.
-- Archived trip read-only, restore owner only. Linked itinerary/category deletion blocked; whole trip deletion authorized and cascades without affecting another trip. Date changes reject orphaned activity dates; check concurrent changes.
+- Archived trip read-only, restore owner only. Deleting an itinerary cascades its linked expenses atomically while unlinked expenses and other trips stay intact; deleting a referenced category remains blocked. Whole trip deletion authorized and cascades without affecting another trip. Date changes reject orphaned activity dates; check concurrent changes.
 - Membership revoke removes subsequent API access; realtime/focus refetch clears screen and logout clears state. Verify no accidental public table grants or privileged function execute.
 
 ## Browser / functional checks

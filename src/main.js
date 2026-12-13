@@ -32,7 +32,8 @@ window.app = () => ({
   demoMode: demo,
   navEntries: [{ page: 'overview', label: 'Overview', icon: 'house' }, { page: 'itinerary', label: 'Itinerary', icon: 'map' }, { page: 'budget', label: 'Budget', icon: 'wallet' }, { page: 'checklist', label: 'Checklist', icon: 'list-checks' }],
   page: 'auth', trip: null, trips: [], itineraries: [], expenses: [], checklists: [], categories: [], selectedDay: '',
-  expenseDay: '', expenseCategory: '', loading: true, error: '', toast: '', sheet: '', form: {}, formError: '', saving: false, removing: false, deletingId: '', online: navigator.onLine, requestId: 0, trigger: null, initialForm: '',
+  expenseDay: '', expenseCategory: '', loading: true, error: '', toast: '', sheet: '', form: {}, formError: '', saving: false, removing: false, deletingId: '', deletingEntryId: '', online: navigator.onLine, requestId: 0, trigger: null, initialForm: '',
+  confirmState: { open: false, title: '', message: '', confirmLabel: 'Lanjutkan', cancelLabel: 'Batal', tone: 'primary' }, confirmTrigger: null, confirmResolver: null,
   user: null, authMode: 'login', authEmail: '', authPassword: '', authConfirm: '', authDisplayName: '', authError: '', authNotice: '', authBusy: false, authShowPassword: false, categoryRows: [],
   money, dateLabel, safeMaps, tripStatus,
   get authHeading() { return ({ login: 'Selamat datang kembali.', register: 'Buat akun Our Trip.', reset: 'Atur ulang sandi.', 'new-password': 'Buat kata sandi baru.' })[this.authMode] || '' },
@@ -59,7 +60,8 @@ window.app = () => ({
   },
   get sheetTitle() { return ({ trip: 'Buat perjalanan', itinerary: this.form.id ? 'Edit kegiatan' : 'Tambah kegiatan', expense: this.form.id ? 'Edit pengeluaran' : 'Catat pengeluaran', checklist: this.form.id ? 'Edit item' : 'Tambah item', about: 'Tentang demo' })[this.sheet] || '' },
   statusLabel(status) { return ({ planned: 'Direncanakan', done: 'Selesai', skipped: 'Dilewati' })[status] },
-  activityActual(id) { return this.expenses.filter(item => item.itinerary_id === id).reduce((n, item) => n + item.amount, 0) },
+  activityActual(id) { return this.linkedExpenses(id).reduce((n, item) => n + item.amount, 0) },
+  linkedExpenses(id) { return this.expenses.filter(item => item.itinerary_id === id) },
   categoryTotal(index) { return this.expenses.filter(item => item.category === index).reduce((n, item) => n + item.amount, 0) },
   categoryColor(index) { return categoryPalette[index % categoryPalette.length] },
   selectDay(day) {
@@ -191,17 +193,46 @@ window.app = () => ({
     this.initialForm = JSON.stringify(this.form)
     this.$nextTick(() => { refreshIcons(); this.$refs.dialog.querySelector('input, button')?.focus() })
   },
-  closeSheet(force = false) {
+  async closeSheet(force = false) {
     if (!this.sheet) return
-    if (!force && this.sheet !== 'about' && JSON.stringify(this.form) !== this.initialForm && !confirm('Buang perubahan yang belum disimpan?')) return
+    if (!force && this.sheet !== 'about' && JSON.stringify(this.form) !== this.initialForm) {
+      const discard = await this.ask({ title: 'Buang perubahan?', message: 'Perubahan yang belum disimpan akan hilang.', confirmLabel: 'Buang perubahan', cancelLabel: 'Lanjut mengedit', tone: 'danger' })
+      if (!discard) return
+    }
     this.sheet = ''; this.formError = ''; this.$nextTick(() => this.trigger?.focus())
   },
-  trapFocus(event) {
-    const elements = [...this.$refs.dialog.querySelectorAll('button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled])')].filter(el => el.getClientRects().length)
+  handleEscape() {
+    if (this.confirmState.open) { this.resolveConfirm(false); return }
+    this.closeSheet()
+  },
+  ask({ title = 'Konfirmasi', message = '', confirmLabel = 'Lanjutkan', cancelLabel = 'Batal', tone = 'primary' } = {}) {
+    if (this.confirmResolver) this.resolveConfirm(false)
+    this.confirmTrigger = document.activeElement
+    this.confirmState = { open: true, title, message, confirmLabel, cancelLabel, tone }
+    this.$nextTick(() => {
+      refreshIcons()
+      this.$refs.confirmDialog?.querySelector('[data-confirm-cancel]')?.focus()
+    })
+    return new Promise(resolve => { this.confirmResolver = resolve })
+  },
+  resolveConfirm(value) {
+    if (!this.confirmState.open) return
+    const resolve = this.confirmResolver
+    const trigger = this.confirmTrigger
+    this.confirmResolver = null
+    this.confirmTrigger = null
+    this.confirmState = { ...this.confirmState, open: false }
+    this.$nextTick(() => { if (!this.confirmState.open) trigger?.focus() })
+    resolve?.(value)
+  },
+  trapFocusWithin(event, root) {
+    const elements = [...root.querySelectorAll('button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled])')].filter(el => el.getClientRects().length)
     if (!elements.length) return
     if (event.shiftKey && document.activeElement === elements[0]) { event.preventDefault(); elements.at(-1).focus() }
     if (!event.shiftKey && document.activeElement === elements.at(-1)) { event.preventDefault(); elements[0].focus() }
   },
+  trapFocus(event) { this.trapFocusWithin(event, this.$refs.dialog) },
+  confirmTrapFocus(event) { this.trapFocusWithin(event, this.$refs.confirmDialog) },
   async submit() {
     if (this.saving || !this.online || this.trip?.archived_at) return
     this.formError = ''; this.saving = true
@@ -223,7 +254,7 @@ window.app = () => ({
           if (f.activity_date < this.trip.start_date || f.activity_date > this.trip.end_date || !f.start_time || !f.end_time || f.start_time >= f.end_time) throw new Error('Tanggal atau rentang jam tidak valid.')
           f.estimated_cost = amount(f.estimated_cost)
           if (f.maps_url && !safeMaps(f.maps_url, '')) throw new Error('Gunakan tautan HTTPS yang valid.')
-          if (overlaps(this.itineraries, f) && !confirm('Jadwal bertabrakan dengan kegiatan lain. Tetap simpan?')) return
+          if (overlaps(this.itineraries, f) && !(await this.ask({ title: 'Jadwal bertabrakan', message: 'Kegiatan ini beririsan dengan agenda lain di hari yang sama. Tetap simpan?', confirmLabel: 'Tetap simpan', cancelLabel: 'Periksa lagi', tone: 'primary' }))) return
         }
         if (kind === 'expense') {
           f.amount = amount(f.amount, { positive: true })
@@ -239,17 +270,46 @@ window.app = () => ({
     finally { this.saving = false }
   },
   async removeEntry() {
-    if (this.saving || !this.form.id || !this.online || this.trip?.archived_at || !confirm(`Hapus “${this.form.title}”?`)) return
+    if (this.saving || !this.form.id || !this.online || this.trip?.archived_at) return
+    const linked = this.sheet === 'itinerary' ? this.linkedExpenses(this.form.id) : []
+    const linkedTotal = linked.reduce((n, item) => n + item.amount, 0)
+    const title = { itinerary: 'Hapus kegiatan?', expense: 'Hapus pengeluaran?', checklist: 'Hapus item?' }[this.sheet] || 'Hapus item?'
+    const message = this.sheet === 'itinerary'
+      ? linked.length ? `“${this.form.title}” dan ${linked.length} pengeluaran terkait (${money(linkedTotal)}) akan dihapus permanen.` : `“${this.form.title}” akan dihapus permanen.`
+      : this.sheet === 'expense' ? `“${this.form.title}” senilai ${money(Number(this.form.amount))} akan dihapus permanen.` : `“${this.form.title}” akan dihapus dari checklist.`
+    if (!(await this.ask({ title, message, confirmLabel: this.sheet === 'itinerary' ? 'Hapus kegiatan' : 'Hapus', tone: 'danger' }))) return
     this.saving = true; this.removing = true; this.formError = ''
     try { await repository.remove(this.sheet, this.trip.id, this.form.id); this.closeSheet(true); await this.navigate(); this.notify(demo ? 'Item dihapus dari demo.' : 'Item dihapus.') }
     catch (error) { this.formError = error.message }
     finally { this.saving = false; this.removing = false }
   },
+  async deleteItinerary(item) {
+    if (this.saving || this.removing || this.deletingEntryId || !this.online || this.trip?.archived_at) {
+      if (!this.online) this.notify('Tidak dapat menghapus kegiatan saat offline.')
+      else if (this.trip?.archived_at) this.notify('Perjalanan yang diarsipkan tidak dapat diubah.')
+      return
+    }
+    const linked = this.linkedExpenses(item.id)
+    const linkedTotal = linked.reduce((n, expense) => n + expense.amount, 0)
+    const hadLinked = linked.length > 0
+    const message = hadLinked
+      ? `“${item.title}” dan ${linked.length} pengeluaran terkait (${money(linkedTotal)}) akan dihapus permanen.`
+      : `“${item.title}” akan dihapus permanen.`
+    if (!(await this.ask({ title: 'Hapus kegiatan?', message, confirmLabel: 'Hapus kegiatan', tone: 'danger' }))) return
+    this.deletingEntryId = item.id
+    try {
+      await repository.remove('itinerary', this.trip.id, item.id)
+      await this.navigate()
+      this.notify(demo ? (hadLinked ? 'Kegiatan dan biaya terkait dihapus dari demo.' : 'Kegiatan dihapus dari demo.') : (hadLinked ? 'Kegiatan dan biaya terkait dihapus.' : 'Kegiatan dihapus.'))
+    } catch (error) { this.notify(error.message) }
+    finally { this.deletingEntryId = ''; this.$nextTick(refreshIcons) }
+  },
   async deleteTrip(item) {
     if (this.deletingId) return
     if (!this.online) return this.notify('Tidak dapat menghapus perjalanan saat offline.')
     if (!this.canDeleteTrip(item)) return this.notify('Hanya owner yang dapat menghapus perjalanan ini.')
-    if (!confirm(`Hapus “${item.name}” secara permanen?\n\nSeluruh itinerary, pengeluaran, checklist, dan anggota trip ikut terhapus. Tindakan ini tidak dapat dibatalkan.`)) return
+    const confirmed = await this.ask({ title: 'Hapus perjalanan?', message: `“${item.name}” akan dihapus permanen.\n\nSeluruh itinerary, pengeluaran, checklist, dan anggota trip ikut terhapus. Tindakan ini tidak dapat dibatalkan.`, confirmLabel: 'Hapus perjalanan', tone: 'danger' })
+    if (!confirmed) return
     this.deletingId = item.id
     try {
       await repository.deleteTrip(item.id, item.name)

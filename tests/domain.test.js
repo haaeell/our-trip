@@ -29,13 +29,16 @@ test('batas input, total aman, tanggal timezone, overlap, tautan', () => {
   assert.match(safeMaps('javascript:alert(1)', 'Jogja'), /^https:\/\/www.google.com\/maps/)
 })
 
-test('demo repository: simpan, baca, cegah hapus kegiatan yang punya biaya', async () => {
+test('demo repository: simpan, baca, hapus kegiatan ikut menghapus biaya terkait', async () => {
   const item = await demoRepository.save('itinerary', { trip_id: 'jogja', activity_date: '2026-12-26', start_time: '10:00', end_time: '11:00', title: 'Kegiatan uji', category: 0, estimated_cost: 10000, status: 'planned' })
   const expense = await demoRepository.save('expense', { trip_id: 'jogja', title: 'Tiket uji', amount: 4000, expense_date: '2026-12-24', category: 0, itinerary_id: item.id })
+  const unlinked = await demoRepository.save('expense', { trip_id: 'jogja', title: 'Parkir uji', amount: 2000, expense_date: '2026-12-24', category: 0, itinerary_id: null })
   const trip = await demoRepository.getTrip('jogja')
   assert.equal(budgetSummary(trip.trip, trip.itineraries, trip.expenses).remainingEstimate, 506000)
-  await assert.rejects(demoRepository.remove('itinerary', 'jogja', item.id), /Lepaskan/)
-  await demoRepository.remove('expense', 'jogja', expense.id)
   await demoRepository.remove('itinerary', 'jogja', item.id)
-  assert.equal((await demoRepository.getTrip('jogja')).itineraries.some(row => row.id === item.id), false)
+  const after = await demoRepository.getTrip('jogja')
+  assert.equal(after.itineraries.some(row => row.id === item.id), false)
+  assert.equal(after.expenses.some(row => row.id === expense.id), false)
+  assert.equal(after.expenses.some(row => row.id === unlinked.id), true)
+  await demoRepository.remove('expense', 'jogja', unlinked.id)
 })

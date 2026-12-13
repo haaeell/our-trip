@@ -47,7 +47,7 @@ export const demoRepository = {
     await pause()
     const key = { itinerary: 'itineraries', expense: 'expenses', checklist: 'checklists' }[kind]
     if (!key) throw new Error('Data tidak dikenal.')
-    if (kind === 'itinerary' && state.expenses.some(item => item.trip_id === tripId && item.itinerary_id === id)) throw new Error('Lepaskan atau pindahkan pengeluaran terkait dahulu.')
+    if (kind === 'itinerary') state.expenses = state.expenses.filter(item => !(item.trip_id === tripId && item.itinerary_id === id))
     state[key] = state[key].filter(item => !(item.trip_id === tripId && item.id === id))
   },
   async deleteTrip(id, confirmationName) {
