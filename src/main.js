@@ -1,5 +1,5 @@
 import Alpine from 'alpinejs'
-import { createIcons, ArrowRight, ArrowUpRight, ArrowLeft, Calendar, CalendarDays, CalendarPlus, Check, ChevronLeft, ChevronRight, CircleAlert, CircleCheck, CircleHelp, Compass, EllipsisVertical, ExternalLink, Eye, EyeOff, House, KeyRound, ListChecks, ListPlus, LockKeyhole, LogIn, LogOut, Mail, MailCheck, Map, MapPin, Navigation, Pencil, Plus, Receipt, RefreshCw, RotateCcw, Save, ShieldCheck, Trash2, UserPlus, Wallet, X } from 'lucide'
+import { createIcons, ArrowRight, ArrowUpRight, ArrowLeft, BarChart3, Download, Calendar, CalendarDays, CalendarPlus, Check, ChevronLeft, ChevronRight, CircleAlert, CircleCheck, CircleHelp, Compass, EllipsisVertical, ExternalLink, Eye, EyeOff, House, KeyRound, ListChecks, ListPlus, LockKeyhole, LogIn, LogOut, Mail, MailCheck, Map, MapPin, Navigation, Pencil, Plus, Receipt, RefreshCw, RotateCcw, Save, ShieldCheck, Trash2, UserPlus, Wallet, X } from 'lucide'
 import '@fontsource/plus-jakarta-sans/400.css'
 import '@fontsource/plus-jakarta-sans/500.css'
 import '@fontsource/plus-jakarta-sans/600.css'
@@ -7,14 +7,14 @@ import '@fontsource/plus-jakarta-sans/700.css'
 import './styles.css'
 import { demoRepository } from './demo.js'
 import { supabase, tripRepository } from './supabase.js'
-import { amount, budgetSummary, dateLabel, localDate, money, overlaps, safeMaps, tripStatus } from './domain.js'
+import { amount, budgetSummary, tripRecap, dateLabel, localDate, money, overlaps, safeMaps, tripStatus } from './domain.js'
 
 // ponytail: Demo tetap eksplisit dan in-memory. Produksi memakai repository Supabase tanpa fallback palsu.
 const demo = import.meta.env.VITE_DEMO_MODE === 'true'
 const configured = !!(import.meta.env.VITE_SUPABASE_URL && import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY)
 const repository = demo ? demoRepository : tripRepository
 
-const icons = { ArrowRight, ArrowUpRight, ArrowLeft, Calendar, CalendarDays, CalendarPlus, Check, ChevronLeft, ChevronRight, CircleAlert, CircleCheck, CircleHelp, Compass, EllipsisVertical, ExternalLink, Eye, EyeOff, House, KeyRound, ListChecks, ListPlus, LockKeyhole, LogIn, LogOut, Mail, MailCheck, Map, MapPin, Navigation, Pencil, Plus, Receipt, RefreshCw, RotateCcw, Save, ShieldCheck, Trash2, UserPlus, Wallet, X }
+const icons = { ArrowRight, ArrowUpRight, ArrowLeft, BarChart3, Download, Calendar, CalendarDays, CalendarPlus, Check, ChevronLeft, ChevronRight, CircleAlert, CircleCheck, CircleHelp, Compass, EllipsisVertical, ExternalLink, Eye, EyeOff, House, KeyRound, ListChecks, ListPlus, LockKeyhole, LogIn, LogOut, Mail, MailCheck, Map, MapPin, Navigation, Pencil, Plus, Receipt, RefreshCw, RotateCcw, Save, ShieldCheck, Trash2, UserPlus, Wallet, X }
 const refreshIcons = () => requestAnimationFrame(() => createIcons({ icons, attrs: { 'stroke-width': 1.8 } }))
 const categoryPalette = ['#3f6fa3', '#b7791f', '#6b5b95', '#2f7d72', '#a85d6b']
 const daysBetween = (start, end) => {
@@ -30,9 +30,9 @@ const daysBetween = (start, end) => {
 
 window.app = () => ({
   demoMode: demo,
-  navEntries: [{ page: 'overview', label: 'Overview', icon: 'house' }, { page: 'itinerary', label: 'Itinerary', icon: 'map' }, { page: 'budget', label: 'Budget', icon: 'wallet' }, { page: 'checklist', label: 'Checklist', icon: 'list-checks' }],
+  navEntries: [{ page: 'overview', label: 'Overview', icon: 'house' }, { page: 'itinerary', label: 'Itinerary', icon: 'map' }, { page: 'budget', label: 'Budget', icon: 'wallet' }, { page: 'checklist', label: 'Checklist', icon: 'list-checks' }, { page: 'recap', label: 'Rekap', icon: 'bar-chart-3' }],
   page: 'auth', trip: null, trips: [], itineraries: [], expenses: [], checklists: [], categories: [], selectedDay: '',
-  expenseDay: '', expenseCategory: '', loading: true, error: '', toast: '', sheet: '', form: {}, formError: '', saving: false, removing: false, deletingId: '', deletingEntryId: '', online: navigator.onLine, requestId: 0, trigger: null, initialForm: '',
+  expenseDay: '', expenseCategory: '', loading: true, error: '', toast: '', sheet: '', form: {}, formError: '', saving: false, removing: false, deletingId: '', deletingEntryId: '', exporting: false, online: navigator.onLine, requestId: 0, lastNavigationHash: '', trigger: null, initialForm: '',
   confirmState: { open: false, title: '', message: '', confirmLabel: 'Lanjutkan', cancelLabel: 'Batal', tone: 'primary' }, confirmTrigger: null, confirmResolver: null,
   user: null, authMode: 'login', authEmail: '', authPassword: '', authConfirm: '', authDisplayName: '', authError: '', authNotice: '', authBusy: false, authShowPassword: false, categoryRows: [],
   money, dateLabel, safeMaps, tripStatus,
@@ -40,6 +40,7 @@ window.app = () => ({
   get authSubheading() { return ({ login: 'Masuk untuk melanjutkan rencana perjalananmu.', register: 'Satu akun untuk semua rencana bersama.', reset: 'Masukkan email akunmu, kami kirim tautan untuk membuat sandi baru.', 'new-password': 'Tentukan kata sandi baru untuk akunmu.' })[this.authMode] || '' },
   get authNote() { return this.authMode === 'reset' ? 'Kami hanya mengirim tautan aman ke email akunmu. Data perjalanan tetap privat.' : 'Kata sandi minimal 6 karakter. Data perjalanan hanya dapat diakses anggota trip.' },
   get summary() { return this.trip ? budgetSummary(this.trip, this.itineraries, this.expenses) : { actualRemaining: 0, projectedRemaining: 0, percent: null, budget: 0, actual: 0, estimated: 0 } },
+  get recap() { return this.trip ? tripRecap(this.trip, this.itineraries, this.expenses, this.categories) : null },
   get days() { return this.trip ? daysBetween(this.trip.start_date, this.trip.end_date) : [] },
   get dayItems() { return this.itineraries.filter(item => item.activity_date === this.selectedDay).sort((a, b) => a.start_time.localeCompare(b.start_time) || a.id.localeCompare(b.id)) },
   dayCount(day) { return this.itineraries.filter(item => item.activity_date === day).length },
@@ -102,16 +103,27 @@ window.app = () => ({
     if (!location.hash || location.hash === '#/') history.replaceState(null, '', '#/trips')
     await this.navigate()
   },
-  go(hash) { if (location.hash === hash) this.navigate(); else location.hash = hash },
-  async navigate() {
+  go(hash) { if (location.hash !== hash) location.hash = hash; this.navigate() },
+  handleRouteClick(event) {
+    if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
+    const anchor = event.target.closest?.('a[href^="#/"]')
+    if (!anchor || anchor.target && anchor.target !== '_self') return
+    event.preventDefault()
+    this.go(anchor.getAttribute('href'))
+  },
+  async navigate(fromHashChange = false) {
     if (!repository) return
+    if (fromHashChange && this.lastNavigationHash === location.hash) return
+    this.lastNavigationHash = location.hash
     const id = ++this.requestId
-    const route = location.hash.match(/^#\/trips\/([^/]+)\/(overview|itinerary|budget|checklist)$/)
+    const route = location.hash.match(/^#\/trips\/([^/]+)\/(overview|itinerary|budget|checklist|recap)$/)
     if (supabase && !this.user && location.hash !== '#/auth') { history.replaceState(null, '', '#/auth'); return this.navigate() }
     if (!route && !['#/trips', '#/auth'].includes(location.hash)) { history.replaceState(null, '', '#/trips'); return this.navigate() }
     const switching = !route || this.trip?.id !== route[1]
-    this.loading = switching; this.error = ''
+    this.page = route ? route[2] : location.hash === '#/auth' ? 'auth' : 'trips'
+    this.loading = true; this.error = ''
     if (switching) this.trip = null
+    window.scrollTo({ top: 0, behavior: 'instant' })
     try {
       const trips = supabase && !this.user ? [] : await repository.listTrips()
       if (id !== this.requestId) return
@@ -120,10 +132,9 @@ window.app = () => ({
         const data = await repository.getTrip(route[1])
         if (id !== this.requestId) return
         Object.assign(this, data)
-        this.page = route[2]
         const today = localDate(data.trip.timezone)
         if (switching || !this.days.includes(this.selectedDay)) this.selectedDay = this.days.includes(today) ? today : today < data.trip.start_date ? data.trip.start_date : data.trip.end_date
-      } else this.page = location.hash === '#/auth' ? 'auth' : 'trips'
+      }
     } catch (error) {
       if (id === this.requestId) {
         if (route && supabase && ['PGRST116', '42501'].includes(error.code)) { this.trip = null; this.go('#/trips'); this.notify('Perjalanan tidak tersedia atau akses telah dicabut.'); return }
@@ -131,6 +142,19 @@ window.app = () => ({
       }
     }
     finally { if (id === this.requestId) { this.loading = false; this.$nextTick(refreshIcons) } }
+  },
+  async exportRecap() {
+    if (this.exporting || !this.trip) return
+    this.exporting = true
+    try {
+      const tripId = this.trip.id
+      const data = await repository.getTrip(tripId)
+      if (this.trip?.id !== tripId) return
+      const { downloadRecapPdf } = await import('./report-pdf.js')
+      downloadRecapPdf(data)
+      this.notify('PDF rekap berhasil diunduh.')
+    } catch (error) { this.notify(`Gagal membuat PDF: ${error.message}`) }
+    finally { this.exporting = false; this.$nextTick(refreshIcons) }
   },
   reload() { this.navigate() },
   setAuthMode(mode) {
@@ -336,3 +360,9 @@ window.app = () => ({
 })
 
 Alpine.start()
+
+if ('serviceWorker' in navigator && window.isSecureContext) {
+  const registerSW = () => navigator.serviceWorker.register('/sw.js').catch(error => console.warn('PWA tidak dapat diaktifkan:', error))
+  if (document.readyState === 'complete') registerSW()
+  else window.addEventListener('load', registerSW, { once: true })
+}

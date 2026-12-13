@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { amount, budgetSummary, localDate, overlaps, safeMaps, tripStatus } from '../src/domain.js'
+import { amount, budgetSummary, tripRecap, localDate, overlaps, safeMaps, tripStatus } from '../src/domain.js'
 import { demoRepository } from '../src/demo.js'
 
 test('rumus contoh, pembayaran di muka, status, transaksi tanpa kegiatan', () => {
@@ -27,6 +27,28 @@ test('batas input, total aman, tanggal timezone, overlap, tautan', () => {
   assert.equal(tripStatus({ start_date: '2026-12-25', end_date: '2026-12-27', timezone: 'Asia/Jakarta' }, '2026-12-24'), '1 hari lagi')
   assert.equal(overlaps([{ id: '1', activity_date: '2026-12-25', start_time: '07:00', end_time: '08:30', status: 'planned' }], { activity_date: '2026-12-25', start_time: '08:00', end_time: '09:00' }), true)
   assert.match(safeMaps('javascript:alert(1)', 'Jogja'), /^https:\/\/www.google.com\/maps/)
+})
+
+test('rekap harian memisahkan tanggal transaksi dan tanggal agenda tanpa menghitung ganda uang muka', () => {
+  const trip = { start_date: '2026-12-25', end_date: '2026-12-26', budget_total: 500000 }
+  const itineraries = [
+    { id: 'a', activity_date: '2026-12-25', estimated_cost: 100000, status: 'planned', category: 0 },
+    { id: 'b', activity_date: '2026-12-26', estimated_cost: 80000, status: 'done', category: 1 }
+  ]
+  const expenses = [
+    { itinerary_id: 'a', expense_date: '2026-12-24', amount: 30000, category: 0 },
+    { itinerary_id: 'a', expense_date: '2026-12-25', amount: 20000, category: 0 },
+    { itinerary_id: 'b', expense_date: '2026-12-26', amount: 70000, category: 1 },
+    { itinerary_id: null, expense_date: '2026-12-27', amount: 10000, category: 1 }
+  ]
+  const recap = tripRecap(trip, itineraries, expenses, ['Transportasi', 'Makanan'])
+  assert.deepEqual(recap.days.map(day => [day.estimate, day.actual, day.remainingEstimate, day.projected]), [[100000, 20000, 50000, 70000], [80000, 70000, 0, 70000]])
+  assert.equal(recap.actual, 130000)
+  assert.equal(recap.projected, 180000)
+  assert.equal(recap.before, 30000)
+  assert.equal(recap.after, 10000)
+  assert.equal(recap.unlinked, 10000)
+  assert.deepEqual(recap.categoryTotals.map(item => item.actual), [50000, 80000])
 })
 
 test('demo repository: simpan, baca, hapus kegiatan ikut menghapus biaya terkait', async () => {

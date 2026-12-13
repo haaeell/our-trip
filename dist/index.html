@@ -3,19 +3,40 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#F8F7F4">
+  <meta name="theme-color" content="#244438">
+  <meta name="description" content="Our Trip membantu merencanakan itinerary, mencatat budget dan pengeluaran, serta menyiapkan checklist perjalanan bersama dalam satu tempat.">
+  <meta name="robots" content="index,follow,max-image-preview:large">
+  <meta property="og:type" content="website">
+  <meta property="og:locale" content="id_ID">
+  <meta property="og:site_name" content="Our Trip">
+  <meta property="og:title" content="Our Trip — Rencanakan perjalanan bersama">
+  <meta property="og:description" content="Itinerary, budget, pengeluaran, dan checklist perjalanan bersama dalam satu tempat.">
+  <meta property="og:image" content="https://our-trip.mandiridev.my.id/og-cover.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="Our Trip — Perjalanan bersama, lebih tertata">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Our Trip — Rencanakan perjalanan bersama">
+  <meta name="twitter:description" content="Rencana perjalanan bersama yang rapi, praktis, dan nyaman di ponsel.">
+  <meta name="twitter:image" content="https://our-trip.mandiridev.my.id/og-cover.png">
+  <link rel="canonical" href="https://our-trip.mandiridev.my.id/">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="apple-touch-icon" href="/icons/icon-192.png">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="Our Trip">
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <title>Our Trip — Rencanakan perjalanan bersama</title>
-  <script type="module" crossorigin src="/assets/index-BIXInO9R.js"></script>
-  <link rel="stylesheet" crossorigin href="/assets/index-CrLHEfz9.css">
+  <script type="module" crossorigin src="/assets/index-CL125WgZ.js"></script>
+  <link rel="stylesheet" crossorigin href="/assets/index-DtccoRTe.css">
 </head>
 <body>
-  <div x-data="app()" x-init="init()" @hashchange.window="navigate()" @online.window="online = true" @offline.window="online = false" @keydown.escape.window="handleEscape()" class="app-shell" x-cloak>
+  <div x-data="app()" x-init="init()" @click.capture="handleRouteClick($event)" @hashchange.window="navigate(true)" @online.window="online = true" @offline.window="online = false" @keydown.escape.window="handleEscape()" class="app-shell" x-cloak>
     <div x-show="demoMode" class="demo-banner">MODE DEMO <span class="banner-separator">·</span> Data contoh, direset saat halaman dimuat ulang</div>
     <div x-show="!online" role="status" class="offline-banner">Anda sedang offline. Perubahan belum dapat disimpan.</div>
     <div x-show="loading" class="top-progress" role="progressbar" aria-label="Memuat data"></div>
     <header class="topbar">
-      <a href="#/trips" class="brand" aria-label="Our Trip — daftar perjalanan"><span class="brand-mark"><i data-lucide="compass"></i></span> our trip<span class="brand-dot">.</span></a>
+      <a href="#/trips" class="brand" aria-label="Our Trip — daftar perjalanan"><span class="brand-mark"><img src="/favicon.svg" alt="" width="32" height="32"></span> our trip<span class="brand-dot">.</span></a>
       <div class="header-actions">
         <template x-if="trip && page !== 'trips' && page !== 'auth'"><a href="#/trips" class="header-link"><i data-lucide="chevron-left"></i> Semua trip</a></template>
         <button x-show="demoMode" type="button" class="icon-button" aria-label="Tentang demo" @click="openSheet('about')"><i data-lucide="circle-help"></i></button>
@@ -24,7 +45,7 @@
     </header>
 
     <main id="main" class="content" tabindex="-1">
-      <div x-show="loading" class="loading" role="status"><div class="skeleton wide"></div><div class="skeleton"></div><div class="skeleton"></div><span>Memuat perjalanan…</span></div>
+      <div x-show="loading" class="loading" role="status" aria-label="Memuat konten"><div class="skeleton skeleton-title"></div><div class="skeleton wide"></div><div class="skeleton skeleton-line"></div><div class="skeleton"></div><div class="skeleton skeleton-line short"></div><span>Memuat konten…</span></div>
       <div x-show="error && !loading" class="notice error" role="alert"><p x-text="error"></p><button type="button" class="button secondary" @click="reload()"><i data-lucide="refresh-cw"></i> Coba lagi</button></div>
       <template x-if="!loading && !error">
         <div>
@@ -121,6 +142,19 @@
               <div x-show="!filteredExpenses.length" class="empty compact"><p>Belum ada pengeluaran untuk pilihan ini.</p><button type="button" class="button secondary" @click="openSheet('expense')"><i data-lucide="plus"></i> Catat pengeluaran</button></div><template x-for="item in filteredExpenses" :key="item.id"><button type="button" class="transaction" @click="openSheet('expense',item)"><span><strong x-text="item.title"></strong><small x-text="`${dateLabel(item.expense_date)} · ${categories[item.category]}`"></small></span><strong x-text="money(item.amount)"></strong><i data-lucide="chevron-right" class="row-chevron"></i></button></template>
             </section>
 
+            <section x-show="page === 'recap'" class="recap-page">
+              <div class="page-heading"><div><span class="eyebrow">GAMBARAN LENGKAP</span><h1>Rekap perjalanan<span class="period">.</span></h1><p class="subheading">Estimasi, realisasi, dan kemajuan dari semua hari.</p></div><button type="button" class="button primary" :disabled="exporting" @click="exportRecap()"><span x-show="!exporting"><i data-lucide="download"></i></span><span class="spinner" x-show="exporting" aria-hidden="true"></span><span x-text="exporting ? 'Menyiapkan…' : 'Unduh PDF'"></span></button></div>
+              <div class="recap-intro"><div><span class="eyebrow">RINGKASAN PERJALANAN</span><h2 x-text="trip.name"></h2><p x-text="`${trip.destination} · ${dateLabel(trip.start_date)} – ${dateLabel(trip.end_date)}`"></p></div><span class="recap-badge" x-text="tripStatus(trip)"></span></div>
+              <div class="recap-metrics"><div class="panel recap-metric"><span>Budget trip</span><strong x-text="money(recap.budget)"></strong></div><div class="panel recap-metric"><span>Estimasi kegiatan</span><strong x-text="money(recap.estimated)"></strong></div><div class="panel recap-metric emphasis"><span>Realisasi pengeluaran</span><strong x-text="money(recap.actual)"></strong></div><div class="panel recap-metric"><span>Sisa aktual</span><strong x-text="money(recap.actualRemaining)"></strong></div><div class="panel recap-metric"><span>Proyeksi akhir</span><strong x-text="money(recap.projected)"></strong></div><div class="panel recap-metric"><span>Proyeksi sisa budget</span><strong x-text="money(recap.projectedRemaining)"></strong></div></div>
+              <p class="recap-note">Proyeksi akhir = realisasi + sisa estimasi kegiatan yang masih direncanakan. Selisih harian = estimasi kegiatan pada hari itu − transaksi bertanggal hari itu.</p>
+              <div class="section-heading"><div><span class="eyebrow">HARI DEMI HARI</span><h2>Rincian per hari</h2></div></div>
+              <div class="recap-days"><template x-for="(day,index) in recap.days" :key="day.date"><article class="panel recap-day"><div class="recap-day-head"><div><span class="recap-day-number" x-text="`HARI ${index + 1}`"></span><h3 x-text="dateLabel(day.date,{weekday:'long',day:'numeric',month:'long',year:'numeric'})"></h3></div><span class="recap-day-count" x-text="`${day.done}/${day.activities} kegiatan selesai`"></span></div><div class="recap-day-grid"><div><span>Estimasi</span><strong x-text="money(day.estimate)"></strong></div><div><span>Realisasi</span><strong x-text="money(day.actual)"></strong></div><div><span>Selisih</span><strong :class="day.difference < 0 ? 'negative' : ''" x-text="money(day.difference)"></strong></div><div><span>Proyeksi hari ini</span><strong x-text="money(day.projected)"></strong></div></div><p class="recap-day-foot" x-text="`${day.transactions} transaksi · ${day.skipped} kegiatan dilewati · ${money(day.remainingEstimate)} sisa estimasi`"></p></article></template></div>
+              <div x-show="recap.before || recap.after" class="panel recap-outside"><h2>Transaksi di luar tanggal trip</h2><p>Transaksi ini tetap masuk ke total realisasi dan sisa budget trip.</p><div x-show="recap.before"><span>Sebelum trip</span><strong x-text="money(recap.before)"></strong></div><div x-show="recap.after"><span>Sesudah trip</span><strong x-text="money(recap.after)"></strong></div></div>
+              <div class="section-heading"><div><span class="eyebrow">MENURUT KATEGORI</span><h2>Penggunaan budget</h2></div></div><div class="category-list"><template x-for="(category,index) in recap.categoryTotals" :key="index"><div class="category-row"><div class="split"><strong><span class="cat-dot" :style="`background:${categoryColor(index)}`"></span><span x-text="category.name"></span></strong><span x-text="money(category.actual)"></span></div><div class="progress"><span :style="`width:${recap.actual ? category.actual/recap.actual*100 : 0}%;background:${categoryColor(index)}`"></span></div><small x-text="`Estimasi kegiatan ${money(category.estimate)}`"></small></div></template></div>
+              <div class="recap-footer-grid"><div class="panel recap-small"><span>Agenda</span><strong x-text="`${recap.done} dari ${recap.activityCount} selesai`"></strong><small x-text="`${recap.skipped} dilewati`"></small></div><div class="panel recap-small"><span>Transaksi</span><strong x-text="`${recap.transactionCount} catatan`"></strong><small x-text="`${money(recap.unlinked)} tanpa tautan kegiatan`"></small></div><div class="panel recap-small"><span>Checklist</span><strong x-text="`${checkedCount} dari ${checklists.length} selesai`"></strong><small>Persiapan bersama</small></div></div>
+              <p x-show="demoMode" class="recap-demo-note">Data ini contoh demo. PDF akan berisi data yang sedang terlihat dalam demo.</p>
+            </section>
+
             <section x-show="page === 'checklist'"><div class="page-heading"><div><span class="eyebrow">SIAP BERANGKAT?</span><h1>Checklist<span class="period">.</span></h1><p class="subheading">Biar tak ada yang tertinggal.</p></div><button type="button" class="button primary" @click="openSheet('checklist')"><i data-lucide="plus"></i> Item</button></div><div class="panel checklist-progress"><span>PROGRES PERSIAPAN</span><div class="split"><strong x-text="`${checkedCount} dari ${checklists.length} selesai`"></strong><strong x-text="`${checklists.length ? Math.round(checkedCount/checklists.length*100) : 0}%`"></strong></div><div class="progress"><span :style="`width:${checklists.length ? checkedCount/checklists.length*100 : 0}%`"></span></div></div>
               <div x-show="!checklists.length" class="empty"><i data-lucide="list-plus"></i><h2>Belum ada persiapan</h2><p>Mulai dari satu hal kecil yang perlu dibawa.</p><button type="button" class="button secondary" @click="openSheet('checklist')"><i data-lucide="plus"></i> Tambah item</button></div><template x-for="group in checklistGroups" :key="group"><div class="check-group"><div class="section-heading"><h2 x-text="group"></h2><span class="muted small" x-text="`${checklists.filter(i=>i.group_name===group && i.is_checked).length}/${checklists.filter(i=>i.group_name===group).length}`"></span></div><template x-for="item in checklists.filter(i=>i.group_name===group)" :key="item.id"><div class="check-row"><label class="check-label"><input type="checkbox" :checked="item.is_checked" @change="toggleCheck(item)"><span :class="item.is_checked ? 'crossed' : ''" x-text="item.title"></span></label><button type="button" class="icon-button" :aria-label="`Edit ${item.title}`" @click="openSheet('checklist',item)"><i data-lucide="pencil"></i></button></div></template></div></template>
             </section>
@@ -134,7 +168,7 @@
 
     <div x-show="sheet" class="modal-backdrop" @click.self="closeSheet()" x-transition.opacity>
       <section class="sheet" role="dialog" aria-modal="true" :aria-label="sheetTitle" @keydown.tab="trapFocus($event)" x-ref="dialog" x-transition:enter="sheet-enter" x-transition:leave="sheet-leave">
-        <div class="sheet-head"><div><span class="eyebrow">OUR TRIP · DEMO</span><h2 x-text="sheetTitle"></h2></div><button type="button" class="icon-button" aria-label="Tutup formulir" @click="closeSheet()"><i data-lucide="x"></i></button></div>
+        <div class="sheet-head"><div><span class="eyebrow" x-text="demoMode ? 'OUR TRIP · DEMO' : 'OUR TRIP'"></span><h2 x-text="sheetTitle"></h2></div><button type="button" class="icon-button" aria-label="Tutup formulir" @click="closeSheet()"><i data-lucide="x"></i></button></div>
         <div class="sheet-scroll">
           <template x-if="sheet === 'about'"><div class="about"><p>Ini adalah data ilustrasi, bukan jadwal atau anggaran final. Perubahan demo tersimpan di memori dan akan hilang saat halaman dimuat ulang.</p><p>Integrasi akun dan data bersama melalui Supabase menyusul pada milestone berikutnya.</p><button type="button" class="button secondary full" @click="closeSheet()"><i data-lucide="check"></i> Mengerti</button></div></template>
           <form x-show="sheet && sheet !== 'about'" @submit.prevent="submit()" id="entry-form" class="form-fields">

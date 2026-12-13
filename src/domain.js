@@ -26,6 +26,34 @@ export function budgetSummary(trip, itineraries, expenses) {
   return { budget, estimated, actual, remainingEstimate, projected, actualRemaining: budget - actual, projectedRemaining: budget - projected, percent: budget ? actual / budget * 100 : null }
 }
 
+export function tripRecap(trip, itineraries, expenses, categories) {
+  const total = budgetSummary(trip, itineraries, expenses)
+  const days = []
+  const date = new Date(`${trip.start_date}T00:00:00Z`)
+  const end = new Date(`${trip.end_date}T00:00:00Z`)
+  while (date <= end && days.length < 366) {
+    const day = date.toISOString().slice(0, 10)
+    const activities = itineraries.filter(item => item.activity_date === day)
+    const transactions = expenses.filter(item => item.expense_date === day)
+    const estimate = sum(activities.map(item => amount(item.estimated_cost)))
+    const actual = sum(transactions.map(item => amount(item.amount, { positive: true })))
+    const remainingEstimate = sum(activities.filter(item => item.status === 'planned').map(item =>
+      Math.max(0, amount(item.estimated_cost) - sum(expenses.filter(expense => expense.itinerary_id === item.id).map(expense => amount(expense.amount, { positive: true }))))))
+    days.push({ date: day, estimate, actual, difference: estimate - actual, remainingEstimate, projected: actual + remainingEstimate,
+      activities: activities.length, done: activities.filter(item => item.status === 'done').length,
+      skipped: activities.filter(item => item.status === 'skipped').length, transactions: transactions.length })
+    date.setUTCDate(date.getUTCDate() + 1)
+  }
+  const before = sum(expenses.filter(item => item.expense_date < trip.start_date).map(item => amount(item.amount, { positive: true })))
+  const after = sum(expenses.filter(item => item.expense_date > trip.end_date).map(item => amount(item.amount, { positive: true })))
+  const categoryTotals = categories.map((name, index) => ({ name, estimate: sum(itineraries.filter(item => item.category === index).map(item => amount(item.estimated_cost))), actual: sum(expenses.filter(item => item.category === index).map(item => amount(item.amount, { positive: true }))) }))
+  return { ...total, days, before, after, categoryTotals,
+    unlinked: sum(expenses.filter(item => !item.itinerary_id).map(item => amount(item.amount, { positive: true }))),
+    activityCount: itineraries.length, done: itineraries.filter(item => item.status === 'done').length,
+    skipped: itineraries.filter(item => item.status === 'skipped').length,
+    transactionCount: expenses.length }
+}
+
 export function localDate(timezone = 'Asia/Jakarta', now = new Date()) {
   return new Intl.DateTimeFormat('en-CA', { timeZone: timezone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(now)
 }
