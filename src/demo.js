@@ -49,5 +49,16 @@ export const demoRepository = {
     if (!key) throw new Error('Data tidak dikenal.')
     if (kind === 'itinerary' && state.expenses.some(item => item.trip_id === tripId && item.itinerary_id === id)) throw new Error('Lepaskan atau pindahkan pengeluaran terkait dahulu.')
     state[key] = state[key].filter(item => !(item.trip_id === tripId && item.id === id))
+  },
+  async deleteTrip(id, confirmationName) {
+    await pause()
+    const found = state.trips.find(item => item.id === id)
+    if (!found) throw new Error('Perjalanan tidak ditemukan.')
+    if (found.name !== confirmationName) throw new Error('Nama konfirmasi tidak cocok.')
+    state.trips = state.trips.filter(item => item.id !== id)
+    delete state.categories[id]
+    state.itineraries = state.itineraries.filter(item => item.trip_id !== id)
+    state.expenses = state.expenses.filter(item => item.trip_id !== id)
+    state.checklists = state.checklists.filter(item => item.trip_id !== id)
   }
 }

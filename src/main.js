@@ -1,5 +1,5 @@
 import Alpine from 'alpinejs'
-import { createIcons, ArrowRight, ArrowUpRight, CalendarDays, CalendarPlus, ChevronLeft, CircleHelp, Compass, House, ListChecks, ListPlus, Map, MapPin, Navigation, Pencil, Plus, Wallet, X } from 'lucide'
+import { createIcons, ArrowRight, ArrowUpRight, Calendar, CalendarDays, CalendarPlus, Check, ChevronLeft, ChevronRight, CircleCheck, CircleHelp, Compass, EllipsisVertical, ExternalLink, House, KeyRound, ListChecks, ListPlus, LogIn, LogOut, Mail, Map, MapPin, Navigation, Pencil, Plus, Receipt, RefreshCw, RotateCcw, Save, Trash2, UserPlus, Wallet, X } from 'lucide'
 import '@fontsource/plus-jakarta-sans/400.css'
 import '@fontsource/plus-jakarta-sans/500.css'
 import '@fontsource/plus-jakarta-sans/600.css'
@@ -14,8 +14,9 @@ const demo = import.meta.env.VITE_DEMO_MODE === 'true'
 const configured = !!(import.meta.env.VITE_SUPABASE_URL && import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY)
 const repository = demo ? demoRepository : tripRepository
 
-const icons = { ArrowRight, ArrowUpRight, CalendarDays, CalendarPlus, ChevronLeft, CircleHelp, Compass, House, ListChecks, ListPlus, Map, MapPin, Navigation, Pencil, Plus, Wallet, X }
+const icons = { ArrowRight, ArrowUpRight, Calendar, CalendarDays, CalendarPlus, Check, ChevronLeft, ChevronRight, CircleCheck, CircleHelp, Compass, EllipsisVertical, ExternalLink, House, KeyRound, ListChecks, ListPlus, LogIn, LogOut, Mail, Map, MapPin, Navigation, Pencil, Plus, Receipt, RefreshCw, RotateCcw, Save, Trash2, UserPlus, Wallet, X }
 const refreshIcons = () => requestAnimationFrame(() => createIcons({ icons, attrs: { 'stroke-width': 1.8 } }))
+const categoryPalette = ['#3f6fa3', '#b7791f', '#6b5b95', '#2f7d72', '#a85d6b']
 const daysBetween = (start, end) => {
   const dates = []
   const date = new Date(`${start}T00:00:00Z`)
@@ -31,7 +32,7 @@ window.app = () => ({
   demoMode: demo,
   navEntries: [{ page: 'overview', label: 'Overview', icon: 'house' }, { page: 'itinerary', label: 'Itinerary', icon: 'map' }, { page: 'budget', label: 'Budget', icon: 'wallet' }, { page: 'checklist', label: 'Checklist', icon: 'list-checks' }],
   page: 'auth', trip: null, trips: [], itineraries: [], expenses: [], checklists: [], categories: [], selectedDay: '',
-  expenseDay: '', expenseCategory: '', loading: true, error: '', toast: '', sheet: '', form: {}, formError: '', saving: false, online: navigator.onLine, requestId: 0, trigger: null, initialForm: '',
+  expenseDay: '', expenseCategory: '', loading: true, error: '', toast: '', sheet: '', form: {}, formError: '', saving: false, removing: false, deletingId: '', online: navigator.onLine, requestId: 0, trigger: null, initialForm: '',
   user: null, authMode: 'login', authEmail: '', authPassword: '', authDisplayName: '', authError: '', authBusy: false, categoryRows: [],
   money, dateLabel, safeMaps, tripStatus,
   get summary() { return this.trip ? budgetSummary(this.trip, this.itineraries, this.expenses) : { actualRemaining: 0, projectedRemaining: 0, percent: null, budget: 0, actual: 0, estimated: 0 } },
@@ -53,6 +54,8 @@ window.app = () => ({
   statusLabel(status) { return ({ planned: 'Direncanakan', done: 'Selesai', skipped: 'Dilewati' })[status] },
   activityActual(id) { return this.expenses.filter(item => item.itinerary_id === id).reduce((n, item) => n + item.amount, 0) },
   categoryTotal(index) { return this.expenses.filter(item => item.category === index).reduce((n, item) => n + item.amount, 0) },
+  categoryColor(index) { return categoryPalette[index % categoryPalette.length] },
+  canDeleteTrip(item) { return demo || (!!item.owner_id && item.owner_id === this.user?.id) },
   async init() {
     if (!demo && !supabase) {
       this.loading = false
@@ -195,10 +198,28 @@ window.app = () => ({
   },
   async removeEntry() {
     if (this.saving || !this.form.id || !this.online || this.trip?.archived_at || !confirm(`Hapus “${this.form.title}”?`)) return
-    this.saving = true; this.formError = ''
+    this.saving = true; this.removing = true; this.formError = ''
     try { await repository.remove(this.sheet, this.trip.id, this.form.id); this.closeSheet(true); await this.navigate(); this.notify(demo ? 'Item dihapus dari demo.' : 'Item dihapus.') }
     catch (error) { this.formError = error.message }
-    finally { this.saving = false }
+    finally { this.saving = false; this.removing = false }
+  },
+  async deleteTrip(item) {
+    if (this.deletingId) return
+    if (!this.online) return this.notify('Tidak dapat menghapus perjalanan saat offline.')
+    if (!this.canDeleteTrip(item)) return this.notify('Hanya owner yang dapat menghapus perjalanan ini.')
+    if (!confirm(`Hapus “${item.name}” secara permanen?\n\nSeluruh itinerary, pengeluaran, checklist, dan anggota trip ikut terhapus. Tindakan ini tidak dapat dibatalkan.`)) return
+    this.deletingId = item.id
+    try {
+      await repository.deleteTrip(item.id, item.name)
+      if (this.trip?.id === item.id) {
+        this.trip = null; this.trips = []; this.itineraries = []; this.expenses = []; this.checklists = []
+        this.categories = []; this.categoryRows = []; this.sheet = ''
+        history.replaceState(null, '', '#/trips')
+      }
+      await this.navigate()
+      this.notify(demo ? 'Perjalanan demo dihapus.' : 'Perjalanan dihapus.')
+    } catch (error) { this.notify(error.message) }
+    finally { this.deletingId = ''; this.$nextTick(refreshIcons) }
   },
   async toggleCheck(item) {
     if (!this.online || this.trip?.archived_at) { this.notify('Perjalanan tidak dapat diubah saat offline atau diarsipkan.'); return }

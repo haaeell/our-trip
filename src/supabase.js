@@ -60,5 +60,8 @@ export const tripRepository = supabase && {
     const table = { itinerary: 'itineraries', expense: 'expenses', checklist: 'checklists' }[kind]
     if (!table) throw new Error('Data tidak dikenal.')
     return result(supabase.from(table).delete().eq('trip_id',tripId).eq('id',id).select('id').single())
+  },
+  async deleteTrip(id, confirmationName) {
+    return result(supabase.rpc('delete_trip', { p_id: id, p_confirmation_name: confirmationName }))
   }
 }
