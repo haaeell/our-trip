@@ -1,0 +1,41 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { amount, budgetSummary, localDate, overlaps, safeMaps, tripStatus } from '../src/domain.js'
+import { demoRepository } from '../src/demo.js'
+
+test('rumus contoh, pembayaran di muka, status, transaksi tanpa kegiatan', () => {
+  const trip = { budget_total: 3000000 }
+  const items = [100000, 80000, 120000, 200000].map((estimated_cost, index) => ({ id: String(index), estimated_cost, status: index === 3 ? 'planned' : 'done' }))
+  const expenses = [85000, 95000, 110000].map((value, index) => ({ amount: value, itinerary_id: String(index) }))
+  expenses.push({ amount: 20000, itinerary_id: null })
+  assert.deepEqual(Object.values(budgetSummary(trip, items, expenses)).slice(0, 7), [3000000, 500000, 310000, 200000, 510000, 2690000, 2490000])
+  expenses.push({ amount: 50000, itinerary_id: '3' })
+  assert.equal(budgetSummary(trip, items, expenses).projected, 510000)
+  assert.equal(budgetSummary(trip, items, expenses).remainingEstimate, 150000)
+  items[3].status = 'skipped'
+  assert.equal(budgetSummary(trip, items, expenses).actual, 360000)
+  assert.equal(budgetSummary(trip, items, expenses).remainingEstimate, 0)
+  assert.equal(budgetSummary({ budget_total: 0 }, [], expenses).percent, null)
+  assert.equal(budgetSummary({ budget_total: 0 }, [], expenses).actualRemaining, -360000)
+})
+
+test('batas input, total aman, tanggal timezone, overlap, tautan', () => {
+  for (const value of ['-1', '1.2', 'abc', '9007199254740992', '']) assert.throws(() => amount(value))
+  assert.throws(() => amount('0', { positive: true }))
+  assert.throws(() => budgetSummary({ budget_total: 0 }, [], [{ amount: Number.MAX_SAFE_INTEGER }, { amount: 1 }]))
+  assert.equal(localDate('Asia/Jakarta', new Date('2026-12-24T18:00:00Z')), '2026-12-25')
+  assert.equal(tripStatus({ start_date: '2026-12-25', end_date: '2026-12-27', timezone: 'Asia/Jakarta' }, '2026-12-24'), '1 hari lagi')
+  assert.equal(overlaps([{ id: '1', activity_date: '2026-12-25', start_time: '07:00', end_time: '08:30', status: 'planned' }], { activity_date: '2026-12-25', start_time: '08:00', end_time: '09:00' }), true)
+  assert.match(safeMaps('javascript:alert(1)', 'Jogja'), /^https:\/\/www.google.com\/maps/)
+})
+
+test('demo repository: simpan, baca, cegah hapus kegiatan yang punya biaya', async () => {
+  const item = await demoRepository.save('itinerary', { trip_id: 'jogja', activity_date: '2026-12-26', start_time: '10:00', end_time: '11:00', title: 'Kegiatan uji', category: 0, estimated_cost: 10000, status: 'planned' })
+  const expense = await demoRepository.save('expense', { trip_id: 'jogja', title: 'Tiket uji', amount: 4000, expense_date: '2026-12-24', category: 0, itinerary_id: item.id })
+  const trip = await demoRepository.getTrip('jogja')
+  assert.equal(budgetSummary(trip.trip, trip.itineraries, trip.expenses).remainingEstimate, 506000)
+  await assert.rejects(demoRepository.remove('itinerary', 'jogja', item.id), /Lepaskan/)
+  await demoRepository.remove('expense', 'jogja', expense.id)
+  await demoRepository.remove('itinerary', 'jogja', item.id)
+  assert.equal((await demoRepository.getTrip('jogja')).itineraries.some(row => row.id === item.id), false)
+})
