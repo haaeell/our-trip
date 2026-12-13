@@ -2,6 +2,27 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { amount, budgetSummary, tripRecap, localDate, overlaps, safeMaps, tripStatus } from '../src/domain.js'
 import { demoRepository } from '../src/demo.js'
+import { displayCurrencyInput, parseCurrencyInput } from '../src/currency-input.js'
+import { allowedPushEndpoint } from '../src/push.js'
+
+test('input rupiah memisahkan tampilan dan nominal integer tanpa menerima desimal', () => {
+  assert.equal(parseCurrencyInput('Rp 1.250.000'), '1250000')
+  assert.equal(parseCurrencyInput('1250000'), '1250000')
+  assert.equal(parseCurrencyInput('Rp 12,50'), null)
+  assert.equal(parseCurrencyInput('12.5'), null)
+  assert.equal(parseCurrencyInput('9007199254740992'), null)
+  assert.match(displayCurrencyInput('1250000'), /^Rp\s*1\.250\.000$/)
+  assert.equal(displayCurrencyInput(''), '')
+})
+
+test('pengirim push hanya menerima endpoint layanan browser yang dikenal', () => {
+  assert.equal(allowedPushEndpoint('https://web.push.apple.com/q/abc'), true)
+  assert.equal(allowedPushEndpoint('https://fcm.googleapis.com/fcm/send/abc'), true)
+  assert.equal(allowedPushEndpoint('https://updates.push.services.mozilla.com/wpush/v2/abc'), true)
+  assert.equal(allowedPushEndpoint('https://127.0.0.1/internal'), false)
+  assert.equal(allowedPushEndpoint('https://web.push.apple.com.evil.example/abc'), false)
+  assert.equal(allowedPushEndpoint('http://fcm.googleapis.com/abc'), false)
+})
 
 test('rumus contoh, pembayaran di muka, status, transaksi tanpa kegiatan', () => {
   const trip = { budget_total: 3000000 }

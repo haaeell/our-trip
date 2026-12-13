@@ -1,7 +1,7 @@
 # Business logic — itinerary, budget, collaboration
 
 ## 1. Money rules
-Rupiah integer, no float decimals. Zero budget allowed; no divide by zero. Expense amount positive (refunds and split bills outside MVP); estimate nonnegative; formatting `Intl.NumberFormat('id-ID', {style:'currency',currency:'IDR',maximumFractionDigits:0})`. Validate raw input, reject decimals/negative/unsafe integer, avoid silent rounding. Actual only from `expenses`; do not duplicate actual column in itinerary.
+Rupiah integer, no float decimals. Zero budget allowed; no divide by zero. Expense amount positive (refunds and split bills outside MVP); estimate nonnegative; formatting `Intl.NumberFormat('id-ID', {style:'currency',currency:'IDR',maximumFractionDigits:0})`. Form nominal menampilkan `Rp` dan pemisah ribuan saat diketik, tetapi model data dan database tetap integer rupiah. Validate raw input, reject decimals/negative/unsafe integer, avoid silent rounding. Actual only from `expenses`; do not duplicate actual column in itinerary.
 
 ## 2. Formula contract
 For a trip B = budget_total, E = sum estimated_cost of all itinerary rows (original/current plan, includes skipped for transparency), A = sum all expenses (linked and unlinked exactly once), L(i) = sum expenses linked to itinerary i.

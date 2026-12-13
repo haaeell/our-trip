@@ -1,5 +1,5 @@
 import Alpine from 'alpinejs'
-import { createIcons, ArrowRight, ArrowUpRight, ArrowLeft, BarChart3, Download, Calendar, CalendarDays, CalendarPlus, Check, ChevronLeft, ChevronRight, CircleAlert, CircleCheck, CircleHelp, Compass, EllipsisVertical, ExternalLink, Eye, EyeOff, House, KeyRound, ListChecks, ListPlus, LockKeyhole, LogIn, LogOut, Mail, MailCheck, Map, MapPin, Navigation, Pencil, Plus, Receipt, RefreshCw, RotateCcw, Save, ShieldCheck, Trash2, UserPlus, Wallet, X } from 'lucide'
+import { createIcons, ArrowRight, ArrowUpRight, ArrowLeft, BarChart3, Bell, Download, Calendar, CalendarDays, CalendarPlus, Check, ChevronLeft, ChevronRight, CircleAlert, CircleCheck, CircleHelp, Compass, EllipsisVertical, ExternalLink, Eye, EyeOff, House, KeyRound, ListChecks, ListPlus, LockKeyhole, LogIn, LogOut, Mail, MailCheck, Map, MapPin, Navigation, Pencil, Plus, Receipt, RefreshCw, RotateCcw, Save, ShieldCheck, Trash2, UserPlus, Wallet, X } from 'lucide'
 import '@fontsource/plus-jakarta-sans/400.css'
 import '@fontsource/plus-jakarta-sans/500.css'
 import '@fontsource/plus-jakarta-sans/600.css'
@@ -8,14 +8,17 @@ import './styles.css'
 import { demoRepository } from './demo.js'
 import { supabase, tripRepository } from './supabase.js'
 import { amount, budgetSummary, tripRecap, dateLabel, localDate, money, overlaps, safeMaps, tripStatus } from './domain.js'
+import { displayCurrencyInput, formatCurrencyEvent } from './currency-input.js'
+import { pushSupported, currentPushState, enablePush, disablePush, clearLocalPush } from './push.js'
 
 // ponytail: Demo tetap eksplisit dan in-memory. Produksi memakai repository Supabase tanpa fallback palsu.
 const demo = import.meta.env.VITE_DEMO_MODE === 'true'
 const configured = !!(import.meta.env.VITE_SUPABASE_URL && import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY)
 const repository = demo ? demoRepository : tripRepository
 
-const icons = { ArrowRight, ArrowUpRight, ArrowLeft, BarChart3, Download, Calendar, CalendarDays, CalendarPlus, Check, ChevronLeft, ChevronRight, CircleAlert, CircleCheck, CircleHelp, Compass, EllipsisVertical, ExternalLink, Eye, EyeOff, House, KeyRound, ListChecks, ListPlus, LockKeyhole, LogIn, LogOut, Mail, MailCheck, Map, MapPin, Navigation, Pencil, Plus, Receipt, RefreshCw, RotateCcw, Save, ShieldCheck, Trash2, UserPlus, Wallet, X }
+const icons = { ArrowRight, ArrowUpRight, ArrowLeft, BarChart3, Bell, Download, Calendar, CalendarDays, CalendarPlus, Check, ChevronLeft, ChevronRight, CircleAlert, CircleCheck, CircleHelp, Compass, EllipsisVertical, ExternalLink, Eye, EyeOff, House, KeyRound, ListChecks, ListPlus, LockKeyhole, LogIn, LogOut, Mail, MailCheck, Map, MapPin, Navigation, Pencil, Plus, Receipt, RefreshCw, RotateCcw, Save, ShieldCheck, Trash2, UserPlus, Wallet, X }
 const refreshIcons = () => requestAnimationFrame(() => createIcons({ icons, attrs: { 'stroke-width': 1.8 } }))
+const vapidPublicKey = import.meta.env.VITE_VAPID_PUBLIC_KEY || ''
 const categoryPalette = ['#3f6fa3', '#b7791f', '#6b5b95', '#2f7d72', '#a85d6b']
 const daysBetween = (start, end) => {
   const dates = []
@@ -32,10 +35,33 @@ window.app = () => ({
   demoMode: demo,
   navEntries: [{ page: 'overview', label: 'Overview', icon: 'house' }, { page: 'itinerary', label: 'Itinerary', icon: 'map' }, { page: 'budget', label: 'Budget', icon: 'wallet' }, { page: 'checklist', label: 'Checklist', icon: 'list-checks' }, { page: 'recap', label: 'Rekap', icon: 'bar-chart-3' }],
   page: 'auth', trip: null, trips: [], itineraries: [], expenses: [], checklists: [], categories: [], selectedDay: '',
-  expenseDay: '', expenseCategory: '', loading: true, error: '', toast: '', sheet: '', form: {}, formError: '', saving: false, removing: false, deletingId: '', deletingEntryId: '', exporting: false, online: navigator.onLine, requestId: 0, lastNavigationHash: '', trigger: null, initialForm: '',
+  expenseDay: '', expenseCategory: '', loading: true, error: '', toast: '', sheet: '', form: {}, formError: '', saving: false, removing: false, deletingId: '', deletingEntryId: '', exporting: false, pushBusy: false, pushEnabled: false, pushMessage: '', online: navigator.onLine, requestId: 0, lastNavigationHash: '', trigger: null, initialForm: '',
   confirmState: { open: false, title: '', message: '', confirmLabel: 'Lanjutkan', cancelLabel: 'Batal', tone: 'primary' }, confirmTrigger: null, confirmResolver: null,
   user: null, authMode: 'login', authEmail: '', authPassword: '', authConfirm: '', authDisplayName: '', authError: '', authNotice: '', authBusy: false, authShowPassword: false, categoryRows: [],
-  money, dateLabel, safeMaps, tripStatus,
+  money, dateLabel, safeMaps, tripStatus, displayCurrencyInput,
+  updateCurrency(event, field) { this.form[field] = formatCurrencyEvent(event) },
+  get pushAvailable() { return !demo && !!supabase && pushSupported(vapidPublicKey) },
+  get pushHelp() {
+    if (demo) return 'Mode demo tidak mengirim push. Aktifkan setelah data Supabase siap.'
+    if (!vapidPublicKey) return 'Pengingat belum dikonfigurasi untuk project ini.'
+    if (!this.pushAvailable) return 'Perangkat ini belum mendukung push. Di iPhone, buka aplikasi dari ikon Home Screen lalu coba lagi.'
+    return this.pushEnabled ? 'Aktif di perangkat ini untuk agenda yang masih direncanakan.' : 'Aktifkan untuk menerima pengingat saat aplikasi ditutup.'
+  },
+  async refreshPushState() {
+    if (!this.pushAvailable || !this.user) return
+    const userId = this.user.id
+    try { const enabled = await currentPushState(supabase, userId, vapidPublicKey); if (this.user?.id === userId) this.pushEnabled = enabled }
+    catch (error) { this.pushMessage = error.code === 'PGRST205' ? 'Migration pengingat belum diterapkan.' : error.message }
+  },
+  async togglePush() {
+    if (!this.pushAvailable || !this.user || this.pushBusy) return
+    this.pushBusy = true; this.pushMessage = ''
+    try {
+      if (this.pushEnabled) { await disablePush(supabase, this.user.id); this.pushEnabled = false; this.notify('Pengingat di perangkat ini dimatikan.') }
+      else { await enablePush(supabase, this.user.id, vapidPublicKey); this.pushEnabled = true; this.notify('Pengingat agenda aktif di perangkat ini.') }
+    } catch (error) { this.pushMessage = error.code === 'PGRST205' ? 'Migration pengingat belum diterapkan.' : error.message }
+    finally { this.pushBusy = false; this.$nextTick(refreshIcons) }
+  },
   get authHeading() { return ({ login: 'Selamat datang kembali.', register: 'Buat akun Our Trip.', reset: 'Atur ulang sandi.', 'new-password': 'Buat kata sandi baru.' })[this.authMode] || '' },
   get authSubheading() { return ({ login: 'Masuk untuk melanjutkan rencana perjalananmu.', register: 'Satu akun untuk semua rencana bersama.', reset: 'Masukkan email akunmu, kami kirim tautan untuk membuat sandi baru.', 'new-password': 'Tentukan kata sandi baru untuk akunmu.' })[this.authMode] || '' },
   get authNote() { return this.authMode === 'reset' ? 'Kami hanya mengirim tautan aman ke email akunmu. Data perjalanan tetap privat.' : 'Kata sandi minimal 6 karakter. Data perjalanan hanya dapat diakses anggota trip.' },
@@ -93,15 +119,16 @@ window.app = () => ({
         this.user = data.user
       } catch (error) { this.error = error.message; this.loading = false; return }
       supabase.auth.onAuthStateChange((event, session) => {
-        if (event === 'SIGNED_OUT') { this.requestId++; this.user = null; this.trip = null; this.trips = []; this.itineraries = []; this.expenses = []; this.checklists = []; this.categories = []; this.categoryRows = []; this.sheet = ''; this.go('#/auth') }
+        if (event === 'SIGNED_OUT') { clearLocalPush().catch(() => {}); this.pushEnabled = false; this.pushMessage = ''; this.requestId++; this.user = null; this.trip = null; this.trips = []; this.itineraries = []; this.expenses = []; this.checklists = []; this.categories = []; this.categoryRows = []; this.sheet = ''; this.go('#/auth') }
         else if (event === 'PASSWORD_RECOVERY') { this.user = session?.user; this.setAuthMode('new-password'); this.go('#/auth') }
-        else if (session?.user && this.user?.id !== session.user.id) { this.requestId++; this.trip = null; this.trips = []; this.itineraries = []; this.expenses = []; this.checklists = []; this.categories = []; this.categoryRows = []; this.sheet = ''; this.user = session.user; this.go('#/trips') }
+        else if (session?.user && this.user?.id !== session.user.id) { clearLocalPush().catch(() => {}).then(() => this.refreshPushState()); this.pushEnabled = false; this.pushMessage = ''; this.requestId++; this.trip = null; this.trips = []; this.itineraries = []; this.expenses = []; this.checklists = []; this.categories = []; this.categoryRows = []; this.sheet = ''; this.user = session.user; this.go('#/trips') }
       })
       if (!this.user && !location.hash.startsWith('#/invite/')) history.replaceState(null, '', '#/auth')
       if (this.user && (!location.hash || location.hash === '#/auth')) history.replaceState(null, '', '#/trips')
     }
     if (!location.hash || location.hash === '#/') history.replaceState(null, '', '#/trips')
     await this.navigate()
+    if (this.user) this.refreshPushState()
   },
   go(hash) { if (location.hash !== hash) location.hash = hash; this.navigate() },
   handleRouteClick(event) {
@@ -193,6 +220,7 @@ window.app = () => ({
       } else {
         this.user = response.data.user
         this.go('#/trips')
+        this.refreshPushState()
       }
       this.authPassword = ''
     } catch (error) { this.authError = error.message }
@@ -200,6 +228,7 @@ window.app = () => ({
   },
   async logout() {
     if (!supabase) return
+    if (this.pushEnabled && this.user) { try { await disablePush(supabase, this.user.id) } catch { await clearLocalPush().catch(() => {}) } }
     const { error } = await supabase.auth.signOut()
     if (error) this.notify(error.message)
   },

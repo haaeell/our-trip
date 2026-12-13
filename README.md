@@ -36,6 +36,8 @@ Menu **Rekap** menampilkan budget trip, estimasi kegiatan, realisasi, proyeksi, 
 
 Manifest, ikon 192/512 dan maskable, serta service worker tersedia untuk pemasangan di homescreen melalui HTTPS. Di Android/Chrome gunakan menu browser **Install app**; di iPhone/Safari gunakan **Bagikan → Tambahkan ke Layar Utama**. Service worker menyimpan shell dan aset statis saja. Data trip dan respons Supabase tidak disimpan di cache PWA; perubahan tetap membutuhkan koneksi. Pemasangan pada perangkat fisik belum diverifikasi.
 
+Pengingat push agenda 30 menit sebelum mulai disiapkan melalui Supabase Edge Function dan migration tambahan. Langkah konfigurasi serta uji perangkat ada di [`docs/10-PUSH-REMINDERS.md`](docs/10-PUSH-REMINDERS.md). Tanpa migration, VAPID, function, dan cron yang aktif, push belum dikirim.
+
 ## Supabase development (Milestone 2)
 Salin `.env.example` ke `.env.local`, isi **Project URL** (hanya `https://PROJECT.supabase.co`, tanpa path) dan **publishable key**; set `VITE_DEMO_MODE=false`. Jangan taruh key di `.env.example` atau kirim secret/service-role key. Migration `supabase/migrations/202612130001_initial.sql` dan `supabase/migrations/202612130002_itinerary_expense_cascade.sql` dibuat untuk project **development** dan belum diterapkan ke project remote; terapkan berurutan sesuai nama file. Tinjau SQL sebelum menerapkannya melalui SQL Editor atau CLI Supabase, kemudian aktifkan Email/Password Auth serta atur Site URL/redirect lokal dan production di dashboard. Pengujian akun nyata dan RLS lewat API diperlukan sebelum menganggap integrasi selesai. Lokal PostgreSQL bisa menguji syntax dan smoke policy dengan `tests/supabase-bootstrap.sql` dan `tests/migration-smoke.sql`; itu bukan pengganti tes Supabase.
 

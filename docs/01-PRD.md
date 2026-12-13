@@ -24,9 +24,10 @@ Owner membuat trip, mengatur budget/tanggal, mengundang/mencabut akses anggota, 
 | F09 | Realtime | Perubahan antar dua akun anggota terlihat tanpa reload manual pada koneksi normal; reconnect/refetch dan fallback manual refresh tersedia |
 | F10 | Travel Mode | Fokus agenda saat ini/berikutnya pada overview, akses satu tap ke maps dan tambah pengeluaran. Halaman terpisah tidak wajib |
 | F11 | Trip Summary | Ringkasan aktual, estimasi vs aktual dan aktivitas selesai; cukup gunakan Overview setelah trip berakhir |
+| F12 | Pengingat push agenda | Atas permintaan pengguna: opt-in per perangkat, kirim untuk agenda planned sekitar 30 menit sebelum mulai sesuai timezone trip, tanpa duplikasi per perangkat; butuh pengirim terjadwal dan izin browser |
 
 ## 4. Prioritas
-MVP: F01–F09; F10/F11 versi ringan setelah core stabil. PWA installable setelah aplikasi online berfungsi (tidak menjanjikan offline editing). Optional/backlog: offline data penuh, split bill, foto dan memories, export PDF/Excel, notifikasi, cuaca, peta rute otomatis, multi-currency, attachment bukti transaksi. Jangan implementasi backlog tanpa permintaan.
+MVP: F01–F09; F10/F11 versi ringan setelah core stabil. F12 dan PDF diminta eksplisit pengguna setelah rancangan awal. PWA installable setelah aplikasi online berfungsi (tidak menjanjikan offline editing). Optional/backlog: offline data penuh, split bill, foto dan memories, export Excel, cuaca, peta rute otomatis, multi-currency, attachment bukti transaksi. Jangan implementasi backlog tanpa permintaan.
 
 ## 5. Aturan UX dan kualitas
 - Satu navigasi bawah: Overview, Itinerary, Budget, Checklist. My Trips dan Settings melalui header.
