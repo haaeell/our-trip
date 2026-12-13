@@ -1,0 +1,20 @@
+# Document root subdomain ini adalah folder repo (berisi sumber, .git, dist).
+# Aplikasi hanya disajikan dari dist/; berkas repo lain ditolak.
+Options -Indexes
+DirectoryIndex index.html
+
+<IfModule mod_rewrite.c>
+  RewriteEngine On
+
+  RewriteCond %{HTTPS} !=on
+  RewriteRule ^ https://%{HTTP_HOST}%{REQUEST_URI} [L,R=301]
+
+  RewriteRule ^\.(git|env|ht) - [F,L]
+  RewriteRule ^(src|docs|tests|supabase|node_modules|public)(/|$) - [F,L]
+  RewriteRule ^(package(-lock)?\.json|vite\.config\.js)$ - [F,L]
+  RewriteRule \.(md|sql)$ - [F,L]
+
+  RewriteRule ^$ dist/index.html [L]
+  RewriteCond %{REQUEST_URI} !^/dist/
+  RewriteRule ^(.*)$ dist/$1 [L]
+</IfModule>

@@ -33,3 +33,11 @@ Node.js >=20.19.0. Jalankan `npm install`, buat `.env.local` berisi `VITE_DEMO_M
 
 ## Supabase development (Milestone 2)
 Salin `.env.example` ke `.env.local`, isi **Project URL** (hanya `https://PROJECT.supabase.co`, tanpa path) dan **publishable key**; set `VITE_DEMO_MODE=false`. Jangan taruh key di `.env.example` atau kirim secret/service-role key. Migration `supabase/migrations/202612130001_initial.sql` dibuat untuk project **development** dan belum diterapkan ke project remote. Tinjau SQL sebelum menerapkannya melalui SQL Editor atau CLI Supabase, kemudian aktifkan Email/Password Auth serta atur Site URL/redirect lokal dan production di dashboard. Pengujian akun nyata dan RLS lewat API diperlukan sebelum menganggap integrasi selesai. Lokal PostgreSQL bisa menguji syntax dan smoke policy dengan `tests/supabase-bootstrap.sql` dan `tests/migration-smoke.sql`; itu bukan pengganti tes Supabase.
+
+## Deploy ke shared hosting (subdomain)
+Repo ini sekaligus menjadi document root subdomain, jadi aplikasi disajikan dari `dist/`:
+- `dist/` ikut di-commit karena build dilakukan lokal. Setelah mengubah source: `npm run build`, lalu commit `dist/` dan push.
+- `.htaccess` di root repo menolak berkas sumber (`.git`, `src`, `docs`, dll.), memaksa HTTPS, dan me-rewrite request ke `dist/`. `public/.htaccess` disalin Vite menjadi `dist/.htaccess` untuk aturan cache dan header keamanan.
+- Di server cukup `cd ~/public_html/our-trip.mandiridev.my.id && git pull`; Node/npm tidak diperlukan di server.
+- Syarat: `mod_rewrite` aktif dan `AllowOverride` mengizinkan `.htaccess` (default cPanel). Jika SSL subdomain belum terbit, komentari dua baris redirect HTTPS di `.htaccess` sampai AutoSSL selesai.
+- Tambahkan `https://our-trip.mandiridev.my.id` ke Supabase Auth **Site URL** dan **Redirect URLs** agar konfirmasi email dan reset password kembali ke domain ini.
