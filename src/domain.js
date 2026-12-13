@@ -101,3 +101,50 @@ export function isValidInviteToken(token) {
 export function activitiesOutsideTripDates(itineraries, startDate, endDate) {
   return itineraries.filter(item => item.activity_date < startDate || item.activity_date > endDate)
 }
+
+export function localTime(timezone = 'Asia/Jakarta', now = new Date()) {
+  return new Intl.DateTimeFormat('en-GB', { timeZone: timezone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(now)
+}
+
+export function travelOverviewAgenda(trip, itineraries, now = new Date()) {
+  if (!trip) return { ongoing: null, next: null, elapsed: [] }
+  const today = localDate(trip.timezone, now)
+  const time = localTime(trip.timezone, now)
+  const planned = itineraries
+    .filter(item => item.status === 'planned')
+    .sort((a, b) => `${a.activity_date}${a.start_time}${a.id}`.localeCompare(`${b.activity_date}${b.start_time}${b.id}`))
+  const ongoing = planned.find(item => item.activity_date === today && item.start_time <= time && item.end_time > time) || null
+  const next = planned.find(item =>
+    item.id !== ongoing?.id &&
+    (item.activity_date > today || (item.activity_date === today && (ongoing ? item.start_time > time : item.start_time >= time)))
+  ) || null
+  const elapsed = planned.filter(item =>
+    item.id !== ongoing?.id &&
+    (item.activity_date < today || (item.activity_date === today && item.end_time <= time))
+  )
+  return { ongoing, next, elapsed }
+}
+
+export function formatRecapText(trip, itineraries, expenses, categories, checklists = []) {
+  const recap = tripRecap(trip, itineraries, expenses, categories)
+  const checked = checklists.filter(item => item.is_checked).length
+  const lines = [
+    `*${trip.name}* (${trip.destination})`,
+    `${dateLabel(trip.start_date)} – ${dateLabel(trip.end_date)} · ${tripStatus(trip)}`,
+    '',
+    `Budget: ${money(recap.budget)}`,
+    `Realisasi: ${money(recap.actual)}`,
+    `Sisa aktual: ${money(recap.actualRemaining)}`,
+    `Proyeksi akhir: ${money(recap.projected)} (sisa ${money(recap.projectedRemaining)})`,
+    `Agenda: ${recap.done}/${recap.activityCount} selesai${recap.skipped ? ` (${recap.skipped} dilewati)` : ''}`,
+    `Checklist: ${checked}/${checklists.length} selesai`
+  ]
+  const usedCats = recap.categoryTotals.filter(item => item.actual > 0 || item.estimate > 0)
+  if (usedCats.length) {
+    lines.push('', '*Per kategori:*')
+    for (const cat of usedCats) {
+      lines.push(`• ${cat.name}: ${money(cat.actual)} (estimasi ${money(cat.estimate)})`)
+    }
+  }
+  return lines.join('\n')
+}

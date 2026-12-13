@@ -1,11 +1,29 @@
-const CACHE = 'our-trip-shell-v2'
+const CACHE = 'our-trip-shell-v3'
 const SHELL = ['/', '/favicon.svg', '/manifest.webmanifest', '/icons/icon-192.png', '/icons/icon-512.png', '/icons/icon-maskable-512.png']
+
+async function precacheShell() {
+  const cache = await caches.open(CACHE)
+  await cache.addAll(SHELL)
+  try {
+    const res = await fetch('/', { cache: 'no-cache' })
+    if (!res.ok) return
+    const html = await res.clone().text()
+    await cache.put('/', res)
+    const assets = [...html.matchAll(/["'](\/assets\/[^"']+\.(?:js|css|woff2))["']/g)]
+      .map(match => match[1])
+      .filter(path => !/report-pdf|html2canvas|purify|vietnamese|latin-ext/.test(path))
+    if (assets.length) await cache.addAll([...new Set(assets)])
+  } catch { /* Ignore optional asset precache errors on dev server. */ }
+}
+
 self.addEventListener('install', event => {
-  event.waitUntil(caches.open(CACHE).then(cache => cache.addAll(SHELL)).then(() => self.skipWaiting()))
+  event.waitUntil(precacheShell().then(() => self.skipWaiting()))
 })
+
 self.addEventListener('activate', event => {
   event.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(key => key.startsWith('our-trip-') && key !== CACHE).map(key => caches.delete(key)))).then(() => self.clients.claim()))
 })
+
 self.addEventListener('fetch', event => {
   const request = event.request
   const url = new URL(request.url)

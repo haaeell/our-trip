@@ -1,5 +1,5 @@
 import Alpine from 'alpinejs'
-import { createIcons, Archive, ArchiveRestore, ArrowRight, ArrowUpRight, ArrowLeft, BarChart3, Bell, Copy, Download, Calendar, CalendarDays, CalendarPlus, Check, ChevronLeft, ChevronRight, CircleAlert, CircleCheck, CircleHelp, Compass, EllipsisVertical, ExternalLink, Eye, EyeOff, House, KeyRound, Link2, ListChecks, ListPlus, LockKeyhole, LogIn, LogOut, Mail, MailCheck, Map, MapPin, Navigation, Pencil, Plus, Receipt, RefreshCw, RotateCcw, Save, Settings, Share2, ShieldCheck, Tag, Trash2, UserPlus, Users, Wallet, X } from 'lucide'
+import { createIcons, Archive, ArchiveRestore, ArrowRight, ArrowUpRight, ArrowLeft, BarChart3, Bell, Clock, Copy, Download, Calendar, CalendarDays, CalendarPlus, Check, ChevronLeft, ChevronRight, CircleAlert, CircleCheck, CircleHelp, Compass, EllipsisVertical, ExternalLink, Eye, EyeOff, FileText, House, KeyRound, Link2, ListChecks, ListPlus, LockKeyhole, LogIn, LogOut, Mail, MailCheck, Map, MapPin, Navigation, Pencil, Plus, Receipt, RefreshCw, RotateCcw, Save, Settings, Share2, ShieldCheck, SkipForward, Tag, Trash2, UserPlus, Users, Wallet, X } from 'lucide'
 import '@fontsource/plus-jakarta-sans/400.css'
 import '@fontsource/plus-jakarta-sans/500.css'
 import '@fontsource/plus-jakarta-sans/600.css'
@@ -7,16 +7,17 @@ import '@fontsource/plus-jakarta-sans/700.css'
 import './styles.css'
 import { demoRepository } from './demo.js'
 import { supabase, tripRepository, subscribeTrip } from './supabase.js'
-import { activitiesOutsideTripDates, amount, budgetSummary, COMMON_TIMEZONES, dateLabel, isValidInviteToken, localDate, money, overlaps, safeMaps, tripRecap, tripStatus } from './domain.js'
+import { activitiesOutsideTripDates, amount, budgetSummary, COMMON_TIMEZONES, dateLabel, formatRecapText, isValidInviteToken, localDate, money, overlaps, safeMaps, travelOverviewAgenda, tripRecap, tripStatus } from './domain.js'
 import { displayCurrencyInput, formatCurrencyEvent } from './currency-input.js'
 import { pushSupported, currentPushState, enablePush, disablePush, clearLocalPush } from './push.js'
+import { clearOfflineCache, isNetworkError, readTripSnapshot, readTripsSnapshot, saveTripSnapshot, saveTripsSnapshot } from './offline-cache.js'
 
 // ponytail: Demo tetap eksplisit dan in-memory. Produksi memakai repository Supabase tanpa fallback palsu.
 const demo = import.meta.env.VITE_DEMO_MODE === 'true'
 const configured = !!(import.meta.env.VITE_SUPABASE_URL && import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY)
 const repository = demo ? demoRepository : tripRepository
 
-const icons = { Archive, ArchiveRestore, ArrowRight, ArrowUpRight, ArrowLeft, BarChart3, Bell, Copy, Download, Calendar, CalendarDays, CalendarPlus, Check, ChevronLeft, ChevronRight, CircleAlert, CircleCheck, CircleHelp, Compass, EllipsisVertical, ExternalLink, Eye, EyeOff, House, KeyRound, Link2, ListChecks, ListPlus, LockKeyhole, LogIn, LogOut, Mail, MailCheck, Map, MapPin, Navigation, Pencil, Plus, Receipt, RefreshCw, RotateCcw, Save, Settings, Share2, ShieldCheck, Tag, Trash2, UserPlus, Users, Wallet, X }
+const icons = { Archive, ArchiveRestore, ArrowRight, ArrowUpRight, ArrowLeft, BarChart3, Bell, Clock, Copy, Download, Calendar, CalendarDays, CalendarPlus, Check, ChevronLeft, ChevronRight, CircleAlert, CircleCheck, CircleHelp, Compass, EllipsisVertical, ExternalLink, Eye, EyeOff, FileText, House, KeyRound, Link2, ListChecks, ListPlus, LockKeyhole, LogIn, LogOut, Mail, MailCheck, Map, MapPin, Navigation, Pencil, Plus, Receipt, RefreshCw, RotateCcw, Save, Settings, Share2, ShieldCheck, SkipForward, Tag, Trash2, UserPlus, Users, Wallet, X }
 const refreshIcons = () => requestAnimationFrame(() => createIcons({ icons, attrs: { 'stroke-width': 1.8 } }))
 const vapidPublicKey = import.meta.env.VITE_VAPID_PUBLIC_KEY || ''
 const categoryPalette = ['#3f6fa3', '#b7791f', '#6b5b95', '#2f7d72', '#a85d6b']
@@ -45,6 +46,7 @@ window.app = () => ({
   newCategoryName: '', categoryBusy: false, categoryError: '',
   invites: [], invitesLoading: false, invitesError: '', latestInvite: null, inviteCreating: false, revokingInviteId: '', memberBusyId: '', leavingBusy: false,
   realtimeCleanup: null, realtimeTripId: '', realtimeStatus: 'idle', syncing: false, refreshTimer: null,
+  usingOfflineCache: false, offlineCachedAt: '', offlineAuthFallback: false,
   money, dateLabel, safeMaps, tripStatus, displayCurrencyInput,
   updateCurrency(event, field) { this.form[field] = formatCurrencyEvent(event) },
   updateSettingsCurrency(event) { this.settingsForm.budget_total = formatCurrencyEvent(event) },
@@ -56,7 +58,16 @@ window.app = () => ({
   get activeTripCount() { return this.trips.filter(item => !item.archived_at).length },
   get archivedTripCount() { return this.trips.filter(item => !!item.archived_at).length },
   get isOwner() { return demo || (!!this.trip?.owner_id && this.trip.owner_id === this.user?.id) },
-  get canEdit() { return !!this.trip && !this.trip.archived_at },
+  get canEdit() { return !!this.trip && !this.trip.archived_at && this.online && !this.usingOfflineCache && !this.offlineAuthFallback },
+  get offlineCachedLabel() {
+    if (!this.offlineCachedAt) return ''
+    try { return new Intl.DateTimeFormat('id-ID', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(this.offlineCachedAt)) }
+    catch { return '' }
+  },
+  expenseActivityTitle(itineraryId) {
+    if (!itineraryId) return ''
+    return this.itineraries.find(item => item.id === itineraryId)?.title || ''
+  },
   get settingsDirty() { return JSON.stringify(this.settingsForm) !== this.settingsInitial },
   get timezoneOptions() {
     const current = this.settingsForm.timezone || this.trip?.timezone || 'Asia/Jakarta'
@@ -125,14 +136,10 @@ window.app = () => ({
   get checklistGroups() { return ['Barang bawaan', 'Persiapan', 'Lainnya'].filter(group => this.checklists.some(item => item.group_name === group)) },
   get expenseDates() { return [...new Set(this.expenses.map(item => item.expense_date))].sort().reverse() },
   get filteredExpenses() { return this.expenses.filter(item => (!this.expenseDay || item.expense_date === this.expenseDay) && (this.expenseCategory === '' || item.category === Number(this.expenseCategory))).sort((a, b) => b.expense_date.localeCompare(a.expense_date)) },
-  get nextActivity() {
-    if (!this.trip) return null
-    const now = new Date()
-    const date = localDate(this.trip.timezone, now)
-    const time = new Intl.DateTimeFormat('en-GB', { timeZone: this.trip.timezone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(now)
-    const planned = this.itineraries.filter(item => item.status === 'planned').sort((a, b) => `${a.activity_date}${a.start_time}${a.id}`.localeCompare(`${b.activity_date}${b.start_time}${b.id}`))
-    return planned.find(item => item.activity_date === date && item.start_time <= time && item.end_time > time) || planned.find(item => item.activity_date > date || item.activity_date === date && item.start_time >= time) || null
-  },
+  get travelAgenda() { return travelOverviewAgenda(this.trip, this.itineraries) },
+  get ongoingActivity() { return this.travelAgenda.ongoing },
+  get nextActivity() { return this.travelAgenda.next },
+  get elapsedActivities() { return this.travelAgenda.elapsed },
   get sheetTitle() { return ({ trip: 'Buat perjalanan', itinerary: this.form.id ? 'Edit kegiatan' : 'Tambah kegiatan', expense: this.form.id ? 'Edit pengeluaran' : 'Catat pengeluaran', checklist: this.form.id ? 'Edit item' : 'Tambah item', category: 'Edit kategori', about: 'Tentang demo' })[this.sheet] || '' },
   statusLabel(status) { return ({ planned: 'Direncanakan', done: 'Selesai', skipped: 'Dilewati' })[status] },
   activityActual(id) { return this.linkedExpenses(id).reduce((n, item) => n + item.amount, 0) },
@@ -200,7 +207,7 @@ window.app = () => ({
   async refreshCurrentTrip({ manual = false } = {}) {
     if (!repository || !this.trip?.id || ['trips', 'auth', 'invite'].includes(this.page)) return
     if (!this.online) {
-      if (manual) this.notify('Anda sedang offline.')
+      if (manual) this.notify('Anda sedang offline. Menampilkan data tersimpan.')
       return
     }
     const tripId = this.trip.id
@@ -214,6 +221,12 @@ window.app = () => ({
       if (reqId !== this.requestId || this.trip?.id !== tripId) return
       this.trips = trips
       Object.assign(this, data)
+      this.usingOfflineCache = false
+      this.offlineCachedAt = ''
+      if (!demo && this.user?.id) {
+        saveTripsSnapshot(this.user.id, trips)
+        saveTripSnapshot(this.user.id, tripId, data)
+      }
       if (!this.days.includes(this.selectedDay)) {
         const today = localDate(data.trip.timezone)
         this.selectedDay = this.days.includes(today) ? today : today < data.trip.start_date ? data.trip.start_date : data.trip.end_date
@@ -226,6 +239,7 @@ window.app = () => ({
     } catch (error) {
       if (reqId !== this.requestId) return
       if (supabase && ['PGRST116', '42501'].includes(error.code)) {
+        if (this.user?.id) clearOfflineCache(this.user.id)
         this.clearTripState()
         this.sheet = ''
         this.go('#/trips')
@@ -240,7 +254,24 @@ window.app = () => ({
   async init() {
     window.addEventListener('focus', () => this.scheduleRefresh(150))
     document.addEventListener('visibilitychange', () => { if (!document.hidden) this.scheduleRefresh(150) })
-    window.addEventListener('online', () => { this.online = true; this.scheduleRefresh(150) })
+    window.addEventListener('online', async () => {
+      this.online = true
+      if (supabase && this.offlineAuthFallback) {
+        try {
+          const { data, error } = await supabase.auth.getUser()
+          if (error || !data.user) {
+            clearOfflineCache()
+            this.offlineAuthFallback = false; this.usingOfflineCache = false; this.offlineCachedAt = ''
+            this.user = null; this.clearTripState(); this.go('#/auth')
+            return
+          }
+          this.user = data.user
+          this.offlineAuthFallback = false
+        } catch { /* Retry on next focus/refresh if still unreachable. */ }
+      }
+      if (this.trip?.id) this.scheduleRefresh(150)
+      else if (this.usingOfflineCache) this.navigate()
+    })
     if (!demo && !supabase) {
       this.loading = false
       this.error = configured ? 'Konfigurasi Supabase tidak valid. Periksa .env.local.' : 'Konfigurasi belum tersedia. Isi .env.local atau aktifkan VITE_DEMO_MODE=true.'
@@ -249,21 +280,38 @@ window.app = () => ({
     }
     if (supabase) {
       try {
-        const { data, error } = await supabase.auth.getUser()
-        if (error && !/session missing/i.test(error.message)) throw error
-        this.user = data.user
-      } catch (error) { this.error = error.message; this.loading = false; return }
+        if (navigator.onLine) {
+          const { data, error } = await supabase.auth.getUser()
+          if (error && !/session missing/i.test(error.message)) throw error
+          this.user = data.user
+          this.offlineAuthFallback = false
+        } else {
+          const { data } = await supabase.auth.getSession()
+          this.user = data.session?.user || null
+          this.offlineAuthFallback = !!this.user
+        }
+      } catch (error) {
+        if (isNetworkError(error)) {
+          const { data } = await supabase.auth.getSession().catch(() => ({ data: { session: null } }))
+          this.user = data.session?.user || null
+          this.offlineAuthFallback = !!this.user
+        } else { this.error = error.message; this.loading = false; return }
+      }
       supabase.auth.onAuthStateChange((event, session) => {
         if (event === 'SIGNED_OUT') {
           clearLocalPush().catch(() => {})
+          clearOfflineCache()
           this.pushEnabled = false; this.pushMessage = ''; this.requestId++
+          this.offlineAuthFallback = false; this.usingOfflineCache = false; this.offlineCachedAt = ''
           this.user = null; this.clearTripState(); this.sheet = ''
           this.go('#/auth')
         } else if (event === 'PASSWORD_RECOVERY') {
           this.user = session?.user; this.setAuthMode('new-password'); this.go('#/auth')
         } else if (session?.user && this.user?.id !== session.user.id) {
           clearLocalPush().catch(() => {}).then(() => this.refreshPushState())
+          clearOfflineCache()
           this.pushEnabled = false; this.pushMessage = ''; this.requestId++
+          this.offlineAuthFallback = false; this.usingOfflineCache = false; this.offlineCachedAt = ''
           this.clearTripState(); this.sheet = ''; this.user = session.user
           this.go(this.pendingInviteToken ? `#/invite/${this.pendingInviteToken}` : '#/trips')
         }
@@ -275,7 +323,7 @@ window.app = () => ({
     }
     if (!location.hash || location.hash === '#/') history.replaceState(null, '', '#/trips')
     await this.navigate()
-    if (this.user) this.refreshPushState()
+    if (this.user && navigator.onLine) this.refreshPushState()
   },
   go(hash) { if (location.hash !== hash) location.hash = hash; this.navigate() },
   handleRouteClick(event) {
@@ -306,6 +354,7 @@ window.app = () => ({
     this.page = inviteRoute ? 'invite' : route ? route[2] : location.hash === '#/auth' ? 'auth' : 'trips'
     if (inviteRoute) {
       this.trip = null
+      this.usingOfflineCache = false; this.offlineCachedAt = ''
       this.inviteToken = inviteRoute[1]
       this.inviteError = ''
       if (!this.inviteDisplayName) this.inviteDisplayName = this.authDisplayName.trim() || this.user?.email?.split('@')[0] || ''
@@ -320,10 +369,13 @@ window.app = () => ({
       const trips = supabase && !this.user ? [] : await repository.listTrips()
       if (id !== this.requestId) return
       this.trips = trips
+      this.usingOfflineCache = false; this.offlineCachedAt = ''
+      if (!demo && this.user?.id) saveTripsSnapshot(this.user.id, trips)
       if (route) {
         const data = await repository.getTrip(route[1])
         if (id !== this.requestId) return
         Object.assign(this, data)
+        if (!demo && this.user?.id) saveTripSnapshot(this.user.id, route[1], data)
         const today = localDate(data.trip.timezone)
         if (switching || !this.days.includes(this.selectedDay)) this.selectedDay = this.days.includes(today) ? today : today < data.trip.start_date ? data.trip.start_date : data.trip.end_date
         this.syncSettingsForm(switching)
@@ -332,7 +384,35 @@ window.app = () => ({
       }
     } catch (error) {
       if (id === this.requestId) {
-        if (route && supabase && ['PGRST116', '42501'].includes(error.code)) { this.clearTripState(); this.go('#/trips'); this.notify('Perjalanan tidak tersedia atau akses telah dicabut.'); return }
+        if (route && supabase && ['PGRST116', '42501'].includes(error.code)) {
+          if (this.user?.id) clearOfflineCache(this.user.id)
+          this.clearTripState(); this.go('#/trips'); this.notify('Perjalanan tidak tersedia atau akses telah dicabut.'); return
+        }
+        if (!demo && this.user?.id && isNetworkError(error)) {
+          const cachedTrips = readTripsSnapshot(this.user.id)
+          if (cachedTrips) this.trips = cachedTrips.trips
+          if (route) {
+            const cachedTrip = readTripSnapshot(this.user.id, route[1])
+            if (cachedTrip) {
+              Object.assign(this, cachedTrip.data)
+              this.usingOfflineCache = true
+              this.offlineCachedAt = cachedTrip.cachedAt || ''
+              const today = localDate(cachedTrip.data.trip.timezone)
+              if (switching || !this.days.includes(this.selectedDay)) this.selectedDay = this.days.includes(today) ? today : today < cachedTrip.data.trip.start_date ? cachedTrip.data.trip.start_date : cachedTrip.data.trip.end_date
+              this.syncSettingsForm(switching)
+              this.stopRealtime()
+              return
+            }
+            this.trip = null
+            this.error = 'Perjalanan ini belum tersimpan untuk dibaca offline. Sambungkan internet lalu buka lagi.'
+            return
+          }
+          if (cachedTrips) {
+            this.usingOfflineCache = true
+            this.offlineCachedAt = cachedTrips.cachedAt || ''
+            return
+          }
+        }
         this.error = error.code === 'PGRST205' ? 'Database aplikasi belum disiapkan. Terapkan migration development yang sudah direview, lalu coba lagi.' : error.message
       }
     }
@@ -343,13 +423,25 @@ window.app = () => ({
     this.exporting = true
     try {
       const tripId = this.trip.id
-      const data = await repository.getTrip(tripId)
+      const data = this.usingOfflineCache || !this.online
+        ? { trip: this.trip, categories: this.categories, categoryRows: this.categoryRows, members: this.members, itineraries: this.itineraries, expenses: this.expenses, checklists: this.checklists }
+        : await repository.getTrip(tripId)
       if (this.trip?.id !== tripId) return
       const { downloadRecapPdf } = await import('./report-pdf.js')
       downloadRecapPdf(data)
       this.notify('PDF rekap berhasil diunduh.')
     } catch (error) { this.notify(`Gagal membuat PDF: ${error.message}`) }
     finally { this.exporting = false; this.$nextTick(refreshIcons) }
+  },
+  async copyRecapText() {
+    if (!this.trip) return
+    try {
+      const text = formatRecapText(this.trip, this.itineraries, this.expenses, this.categories, this.checklists)
+      await navigator.clipboard.writeText(text)
+      this.notify('Ringkasan disalin untuk dibagikan.')
+    } catch {
+      this.notify('Gagal menyalin ringkasan ke clipboard.')
+    }
   },
   reload() { this.navigate() },
   setAuthMode(mode) {
@@ -402,6 +494,10 @@ window.app = () => ({
   },
   notify(message) { this.toast = message; clearTimeout(this.toastTimer); this.toastTimer = setTimeout(() => this.toast = '', 3200) },
   openSheet(kind, item = null, linkedId = '') {
+    if (kind !== 'about' && (!this.online || this.usingOfflineCache || this.offlineAuthFallback)) {
+      this.notify('Anda sedang offline. Mode hanya-baca aktif.')
+      return
+    }
     if (!['about', 'trip'].includes(kind) && this.trip?.archived_at) {
       this.notify('Perjalanan diarsipkan (hanya baca).')
       return
@@ -460,7 +556,7 @@ window.app = () => ({
   trapFocus(event) { this.trapFocusWithin(event, this.$refs.dialog) },
   confirmTrapFocus(event) { this.trapFocusWithin(event, this.$refs.confirmDialog) },
   async submit() {
-    if (this.saving || !this.online || (this.sheet !== 'trip' && this.trip?.archived_at)) return
+    if (this.saving || !this.online || this.usingOfflineCache || this.offlineAuthFallback || (this.sheet !== 'trip' && this.trip?.archived_at)) return
     this.formError = ''; this.saving = true
     try {
       const f = { ...this.form }
@@ -710,8 +806,8 @@ window.app = () => ({
     finally { this.archiveBusy = false; this.$nextTick(refreshIcons) }
   },
   async deleteItinerary(item) {
-    if (this.saving || this.removing || this.deletingEntryId || !this.online || this.trip?.archived_at) {
-      if (!this.online) this.notify('Tidak dapat menghapus kegiatan saat offline.')
+    if (this.saving || this.removing || this.deletingEntryId || !this.online || this.usingOfflineCache || this.trip?.archived_at) {
+      if (!this.online || this.usingOfflineCache) this.notify('Tidak dapat menghapus kegiatan saat offline.')
       else if (this.trip?.archived_at) this.notify('Perjalanan yang diarsipkan tidak dapat diubah.')
       return
     }
@@ -750,12 +846,12 @@ window.app = () => ({
     finally { this.deletingId = ''; this.$nextTick(refreshIcons) }
   },
   async toggleCheck(item) {
-    if (!this.online || this.trip?.archived_at) { this.notify('Perjalanan tidak dapat diubah saat offline atau diarsipkan.'); return }
+    if (!this.online || this.usingOfflineCache || this.offlineAuthFallback || this.trip?.archived_at) { this.notify('Perjalanan tidak dapat diubah saat offline atau diarsipkan.'); return }
     try { await repository.save('checklist', { ...item, is_checked: !item.is_checked }, this.categoryRows); await this.refreshCurrentTrip() }
     catch (error) { if (error.code === 'STALE_DATA') await this.refreshCurrentTrip(); this.notify(error.message) }
   },
   async setStatus(item, status) {
-    if (!this.online || this.trip?.archived_at) { this.notify('Perjalanan tidak dapat diubah saat offline atau diarsipkan.'); return }
+    if (!this.online || this.usingOfflineCache || this.offlineAuthFallback || this.trip?.archived_at) { this.notify('Perjalanan tidak dapat diubah saat offline atau diarsipkan.'); return }
     try { await repository.save('itinerary', { ...item, status }, this.categoryRows); await this.refreshCurrentTrip(); this.notify('Status kegiatan diperbarui.') }
     catch (error) { if (error.code === 'STALE_DATA') await this.refreshCurrentTrip(); this.notify(error.message) }
   }

@@ -1,9 +1,10 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { amount, budgetSummary, tripRecap, localDate, overlaps, safeMaps, tripStatus, isValidInviteToken, activitiesOutsideTripDates } from '../src/domain.js'
+import { amount, budgetSummary, tripRecap, localDate, overlaps, safeMaps, tripStatus, isValidInviteToken, activitiesOutsideTripDates, travelOverviewAgenda, formatRecapText } from '../src/domain.js'
 import { demoRepository } from '../src/demo.js'
 import { displayCurrencyInput, parseCurrencyInput } from '../src/currency-input.js'
 import { allowedPushEndpoint } from '../src/push.js'
+import { clearOfflineCache, isNetworkError, readTripSnapshot, readTripsSnapshot, saveTripSnapshot, saveTripsSnapshot } from '../src/offline-cache.js'
 
 test('input rupiah memisahkan tampilan dan nominal integer tanpa menerima desimal', () => {
   assert.equal(parseCurrencyInput('Rp 1.250.000'), '1250000')
@@ -109,4 +110,45 @@ test('validasi token undangan, rentang tanggal trip, kategori, dan arsip demo', 
   await demoRepository.archiveTrip('jogja')
   await assert.rejects(() => demoRepository.save('checklist', { trip_id: 'jogja', title: 'Terkunci', group_name: 'Lainnya', is_checked: false }), /diarsipkan/)
   await demoRepository.restoreTrip('jogja')
+})
+
+test('travel mode overview memisahkan sedang berlangsung, berikutnya, dan lewat jam serta format teks rekap', () => {
+  const trip = { name: 'Jogja Trip', destination: 'Yogyakarta', start_date: '2026-12-25', end_date: '2026-12-27', timezone: 'Asia/Jakarta', budget_total: 1000000 }
+  const items = [
+    { id: '1', activity_date: '2026-12-25', start_time: '07:00', end_time: '08:30', title: 'Sarapan', status: 'planned', estimated_cost: 50000, category: 0 },
+    { id: '2', activity_date: '2026-12-25', start_time: '09:00', end_time: '11:00', title: 'Candi', status: 'planned', estimated_cost: 100000, category: 1 },
+    { id: '3', activity_date: '2026-12-25', start_time: '12:00', end_time: '13:00', title: 'Makan Siang', status: 'planned', estimated_cost: 80000, category: 0 },
+    { id: '4', activity_date: '2026-12-25', start_time: '06:00', end_time: '07:00', title: 'Check-in', status: 'done', estimated_cost: 0, category: 0 }
+  ]
+  // 2026-12-25T02:30:00Z = 09:30 WIB (Asia/Jakarta)
+  const agenda = travelOverviewAgenda(trip, items, new Date('2026-12-25T02:30:00Z'))
+  assert.equal(agenda.ongoing?.id, '2')
+  assert.equal(agenda.next?.id, '3')
+  assert.deepEqual(agenda.elapsed.map(item => item.id), ['1'])
+
+  const text = formatRecapText(trip, items, [{ amount: 50000, itinerary_id: '4', category: 0 }], ['Makanan', 'Wisata'], [{ is_checked: true }, { is_checked: false }])
+  assert.match(text, /\*Jogja Trip\* \(Yogyakarta\)/)
+  assert.match(text, /Agenda: 1\/4 selesai/)
+  assert.match(text, /Checklist: 1\/2 selesai/)
+})
+
+test('cache offline hanya-baca terisolasi per akun, dibersihkan saat logout, dan tidak menutupi error izin', () => {
+  const store = new Map()
+  const storage = {
+    get length() { return store.size },
+    key: index => [...store.keys()][index] ?? null,
+    getItem: key => store.get(key) ?? null,
+    setItem: (key, value) => store.set(key, String(value)),
+    removeItem: key => store.delete(key)
+  }
+  saveTripsSnapshot('user-a', [{ id: 'trip-1', name: 'Trip A' }], storage)
+  saveTripSnapshot('user-a', 'trip-1', { trip: { id: 'trip-1', name: 'Trip A' }, itineraries: [] }, storage)
+  assert.equal(readTripsSnapshot('user-a', storage)?.trips.length, 1)
+  assert.equal(readTripSnapshot('user-a', 'trip-1', storage)?.data.trip.name, 'Trip A')
+  assert.equal(readTripSnapshot('user-b', 'trip-1', storage), null)
+
+  clearOfflineCache(null, storage)
+  assert.equal(readTripsSnapshot('user-a', storage), null)
+  assert.equal(isNetworkError(new TypeError('Failed to fetch')), true)
+  assert.equal(isNetworkError(Object.assign(new Error('permission denied'), { code: '42501' })), false)
 })
