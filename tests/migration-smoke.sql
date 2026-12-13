@@ -103,6 +103,56 @@ do $$ begin
   end;
 end $$;
 select public.restore_trip(:'trip_id');
+do $$ begin
+  begin
+    delete from public.expense_categories where trip_id=current_setting('test.trip_id')::uuid and name='Transportasi';
+    raise exception 'Kategori terpakai bisa dihapus';
+  exception when foreign_key_violation then null;
+  end;
+end $$;
+insert into public.expense_categories(trip_id,name,sort_order) values (:'trip_id','Sementara',9) returning id as temp_cat_id \gset
+update public.expense_categories set name='Sementara Edit' where id=:'temp_cat_id';
+delete from public.expense_categories where id=:'temp_cat_id';
+select token as revoked_token from public.create_trip_invite(:'trip_id') \gset
+select id as active_invite_id from public.list_trip_invites(:'trip_id') where used_at is null and revoked_at is null limit 1 \gset
+select public.revoke_trip_invite(:'active_invite_id');
+set request.jwt.claim.sub = '00000000-0000-0000-0000-000000000003';
+select set_config('test.revoked_token', :'revoked_token', false);
+do $$ begin
+  begin
+    perform public.join_trip(current_setting('test.revoked_token'),'Luar');
+    raise exception 'Undangan dibatalkan bisa dipakai';
+  exception when raise_exception then
+    if sqlerrm <> 'Undangan kedaluwarsa atau tidak valid' then raise; end if;
+  end;
+end $$;
+set request.jwt.claim.sub = '00000000-0000-0000-0000-000000000002';
+select public.leave_trip(:'trip_id');
+do $$ begin
+  if (select count(*) from public.trips) <> 0 then raise exception 'Member keluar masih bisa membaca trip'; end if;
+end $$;
+set request.jwt.claim.sub = '00000000-0000-0000-0000-000000000001';
+select token as rejoin_token from public.create_trip_invite(:'trip_id') \gset
+set request.jwt.claim.sub = '00000000-0000-0000-0000-000000000002';
+select public.join_trip(:'rejoin_token','Teman Lagi') as rejoined_id \gset
+set request.jwt.claim.sub = '00000000-0000-0000-0000-000000000001';
+select public.remove_trip_member(:'trip_id','00000000-0000-0000-0000-000000000002');
+do $$ begin
+  begin
+    perform public.leave_trip(current_setting('test.trip_id')::uuid);
+    raise exception 'Owner bisa keluar dari trip';
+  exception when raise_exception then
+    if sqlerrm <> 'Owner tidak dapat keluar dari trip' then raise; end if;
+  end;
+  if (select count(*) from pg_publication_tables where pubname='supabase_realtime' and tablename in ('trips','trip_members','itineraries','expenses','checklists','expense_categories')) <> 6 then
+    raise exception 'Publikasi realtime tidak lengkap';
+  end if;
+end $$;
+set request.jwt.claim.sub = '00000000-0000-0000-0000-000000000002';
+do $$ begin
+  if (select count(*) from public.trips) <> 0 then raise exception 'Member dicabut masih bisa membaca trip'; end if;
+end $$;
+set request.jwt.claim.sub = '00000000-0000-0000-0000-000000000001';
 select public.delete_trip(:'trip_id','Jogja');
 do $$ begin
   if (select count(*) from public.trips) <> 0 or (select count(*) from public.expenses) <> 0 then raise exception 'Cascade hapus trip gagal'; end if;

@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { amount, budgetSummary, tripRecap, localDate, overlaps, safeMaps, tripStatus } from '../src/domain.js'
+import { amount, budgetSummary, tripRecap, localDate, overlaps, safeMaps, tripStatus, isValidInviteToken, activitiesOutsideTripDates } from '../src/domain.js'
 import { demoRepository } from '../src/demo.js'
 import { displayCurrencyInput, parseCurrencyInput } from '../src/currency-input.js'
 import { allowedPushEndpoint } from '../src/push.js'
@@ -84,4 +84,29 @@ test('demo repository: simpan, baca, hapus kegiatan ikut menghapus biaya terkait
   assert.equal(after.expenses.some(row => row.id === expense.id), false)
   assert.equal(after.expenses.some(row => row.id === unlinked.id), true)
   await demoRepository.remove('expense', 'jogja', unlinked.id)
+})
+
+test('validasi token undangan, rentang tanggal trip, kategori, dan arsip demo', async () => {
+  assert.equal(isValidInviteToken('a'.repeat(64)), true)
+  assert.equal(isValidInviteToken('A'.repeat(64)), false)
+  assert.equal(isValidInviteToken('abc'), false)
+  const outside = activitiesOutsideTripDates(
+    [{ activity_date: '2026-12-25' }, { activity_date: '2026-12-27' }],
+    '2026-12-26',
+    '2026-12-27'
+  )
+  assert.equal(outside.length, 1)
+
+  await demoRepository.saveCategory('jogja', { name: 'Kuliner Malam' })
+  const beforeDelete = await demoRepository.getTrip('jogja')
+  const added = beforeDelete.categoryRows.find(row => row.name === 'Kuliner Malam')
+  assert.ok(added)
+  await assert.rejects(() => demoRepository.removeCategory('jogja', beforeDelete.categoryRows[0].id), /masih dipakai/)
+  await demoRepository.removeCategory('jogja', added.id)
+  const afterDelete = await demoRepository.getTrip('jogja')
+  assert.equal(afterDelete.categories.includes('Kuliner Malam'), false)
+
+  await demoRepository.archiveTrip('jogja')
+  await assert.rejects(() => demoRepository.save('checklist', { trip_id: 'jogja', title: 'Terkunci', group_name: 'Lainnya', is_checked: false }), /diarsipkan/)
+  await demoRepository.restoreTrip('jogja')
 })

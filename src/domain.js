@@ -83,3 +83,21 @@ export function safeMaps(url, location) {
   }
   return location ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(location)}` : null
 }
+
+export const COMMON_TIMEZONES = [
+  { value: 'Asia/Jakarta', label: 'Asia/Jakarta (WIB)' },
+  { value: 'Asia/Makassar', label: 'Asia/Makassar (WITA)' },
+  { value: 'Asia/Jayapura', label: 'Asia/Jayapura (WIT)' },
+  { value: 'Asia/Singapore', label: 'Asia/Singapore (SGT)' },
+  { value: 'Asia/Bangkok', label: 'Asia/Bangkok (ICT)' },
+  { value: 'Asia/Tokyo', label: 'Asia/Tokyo (JST)' },
+  { value: 'UTC', label: 'UTC' }
+]
+
+export function isValidInviteToken(token) {
+  return typeof token === 'string' && /^[0-9a-f]{64}$/.test(token)
+}
+
+export function activitiesOutsideTripDates(itineraries, startDate, endDate) {
+  return itineraries.filter(item => item.activity_date < startDate || item.activity_date > endDate)
+}

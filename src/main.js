@@ -1,13 +1,13 @@
 import Alpine from 'alpinejs'
-import { createIcons, ArrowRight, ArrowUpRight, ArrowLeft, BarChart3, Bell, Download, Calendar, CalendarDays, CalendarPlus, Check, ChevronLeft, ChevronRight, CircleAlert, CircleCheck, CircleHelp, Compass, EllipsisVertical, ExternalLink, Eye, EyeOff, House, KeyRound, ListChecks, ListPlus, LockKeyhole, LogIn, LogOut, Mail, MailCheck, Map, MapPin, Navigation, Pencil, Plus, Receipt, RefreshCw, RotateCcw, Save, ShieldCheck, Trash2, UserPlus, Wallet, X } from 'lucide'
+import { createIcons, Archive, ArchiveRestore, ArrowRight, ArrowUpRight, ArrowLeft, BarChart3, Bell, Copy, Download, Calendar, CalendarDays, CalendarPlus, Check, ChevronLeft, ChevronRight, CircleAlert, CircleCheck, CircleHelp, Compass, EllipsisVertical, ExternalLink, Eye, EyeOff, House, KeyRound, Link2, ListChecks, ListPlus, LockKeyhole, LogIn, LogOut, Mail, MailCheck, Map, MapPin, Navigation, Pencil, Plus, Receipt, RefreshCw, RotateCcw, Save, Settings, Share2, ShieldCheck, Tag, Trash2, UserPlus, Users, Wallet, X } from 'lucide'
 import '@fontsource/plus-jakarta-sans/400.css'
 import '@fontsource/plus-jakarta-sans/500.css'
 import '@fontsource/plus-jakarta-sans/600.css'
 import '@fontsource/plus-jakarta-sans/700.css'
 import './styles.css'
 import { demoRepository } from './demo.js'
-import { supabase, tripRepository } from './supabase.js'
-import { amount, budgetSummary, tripRecap, dateLabel, localDate, money, overlaps, safeMaps, tripStatus } from './domain.js'
+import { supabase, tripRepository, subscribeTrip } from './supabase.js'
+import { activitiesOutsideTripDates, amount, budgetSummary, COMMON_TIMEZONES, dateLabel, isValidInviteToken, localDate, money, overlaps, safeMaps, tripRecap, tripStatus } from './domain.js'
 import { displayCurrencyInput, formatCurrencyEvent } from './currency-input.js'
 import { pushSupported, currentPushState, enablePush, disablePush, clearLocalPush } from './push.js'
 
@@ -16,7 +16,7 @@ const demo = import.meta.env.VITE_DEMO_MODE === 'true'
 const configured = !!(import.meta.env.VITE_SUPABASE_URL && import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY)
 const repository = demo ? demoRepository : tripRepository
 
-const icons = { ArrowRight, ArrowUpRight, ArrowLeft, BarChart3, Bell, Download, Calendar, CalendarDays, CalendarPlus, Check, ChevronLeft, ChevronRight, CircleAlert, CircleCheck, CircleHelp, Compass, EllipsisVertical, ExternalLink, Eye, EyeOff, House, KeyRound, ListChecks, ListPlus, LockKeyhole, LogIn, LogOut, Mail, MailCheck, Map, MapPin, Navigation, Pencil, Plus, Receipt, RefreshCw, RotateCcw, Save, ShieldCheck, Trash2, UserPlus, Wallet, X }
+const icons = { Archive, ArchiveRestore, ArrowRight, ArrowUpRight, ArrowLeft, BarChart3, Bell, Copy, Download, Calendar, CalendarDays, CalendarPlus, Check, ChevronLeft, ChevronRight, CircleAlert, CircleCheck, CircleHelp, Compass, EllipsisVertical, ExternalLink, Eye, EyeOff, House, KeyRound, Link2, ListChecks, ListPlus, LockKeyhole, LogIn, LogOut, Mail, MailCheck, Map, MapPin, Navigation, Pencil, Plus, Receipt, RefreshCw, RotateCcw, Save, Settings, Share2, ShieldCheck, Tag, Trash2, UserPlus, Users, Wallet, X }
 const refreshIcons = () => requestAnimationFrame(() => createIcons({ icons, attrs: { 'stroke-width': 1.8 } }))
 const vapidPublicKey = import.meta.env.VITE_VAPID_PUBLIC_KEY || ''
 const categoryPalette = ['#3f6fa3', '#b7791f', '#6b5b95', '#2f7d72', '#a85d6b']
@@ -34,12 +34,60 @@ const daysBetween = (start, end) => {
 window.app = () => ({
   demoMode: demo,
   navEntries: [{ page: 'overview', label: 'Overview', icon: 'house' }, { page: 'itinerary', label: 'Itinerary', icon: 'map' }, { page: 'budget', label: 'Budget', icon: 'wallet' }, { page: 'checklist', label: 'Checklist', icon: 'list-checks' }, { page: 'recap', label: 'Rekap', icon: 'bar-chart-3' }],
-  page: 'auth', trip: null, trips: [], itineraries: [], expenses: [], checklists: [], categories: [], selectedDay: '',
+  page: 'auth', trip: null, trips: [], itineraries: [], expenses: [], checklists: [], categories: [], members: [], selectedDay: '',
+  tripFilter: 'all',
   expenseDay: '', expenseCategory: '', loading: true, error: '', toast: '', sheet: '', form: {}, formError: '', saving: false, removing: false, deletingId: '', deletingEntryId: '', exporting: false, pushBusy: false, pushEnabled: false, pushMessage: '', online: navigator.onLine, requestId: 0, lastNavigationHash: '', trigger: null, initialForm: '',
   confirmState: { open: false, title: '', message: '', confirmLabel: 'Lanjutkan', cancelLabel: 'Batal', tone: 'primary' }, confirmTrigger: null, confirmResolver: null,
   user: null, authMode: 'login', authEmail: '', authPassword: '', authConfirm: '', authDisplayName: '', authError: '', authNotice: '', authBusy: false, authShowPassword: false, categoryRows: [],
+  pendingInviteToken: '', inviteToken: '', inviteDisplayName: '', inviteBusy: false, inviteError: '',
+  settingsForm: { name: '', destination: '', start_date: '', end_date: '', timezone: 'Asia/Jakarta', budget_total: '0' },
+  settingsInitial: '', settingsSaving: false, settingsError: '', archiveBusy: false,
+  newCategoryName: '', categoryBusy: false, categoryError: '',
+  invites: [], invitesLoading: false, invitesError: '', latestInvite: null, inviteCreating: false, revokingInviteId: '', memberBusyId: '', leavingBusy: false,
+  realtimeCleanup: null, realtimeTripId: '', realtimeStatus: 'idle', syncing: false, refreshTimer: null,
   money, dateLabel, safeMaps, tripStatus, displayCurrencyInput,
   updateCurrency(event, field) { this.form[field] = formatCurrencyEvent(event) },
+  updateSettingsCurrency(event) { this.settingsForm.budget_total = formatCurrencyEvent(event) },
+  get filteredTrips() {
+    if (this.tripFilter === 'active') return this.trips.filter(item => !item.archived_at)
+    if (this.tripFilter === 'archived') return this.trips.filter(item => !!item.archived_at)
+    return this.trips
+  },
+  get activeTripCount() { return this.trips.filter(item => !item.archived_at).length },
+  get archivedTripCount() { return this.trips.filter(item => !!item.archived_at).length },
+  get isOwner() { return demo || (!!this.trip?.owner_id && this.trip.owner_id === this.user?.id) },
+  get canEdit() { return !!this.trip && !this.trip.archived_at },
+  get settingsDirty() { return JSON.stringify(this.settingsForm) !== this.settingsInitial },
+  get timezoneOptions() {
+    const current = this.settingsForm.timezone || this.trip?.timezone || 'Asia/Jakarta'
+    if (COMMON_TIMEZONES.some(item => item.value === current)) return COMMON_TIMEZONES
+    return [{ value: current, label: current }, ...COMMON_TIMEZONES]
+  },
+  get realtimeLabel() {
+    if (demo) return 'Demo lokal'
+    if (!this.online) return 'Offline'
+    if (this.syncing) return 'Menyinkronkan…'
+    if (this.realtimeStatus === 'live') return 'Sinkron langsung'
+    if (this.realtimeStatus === 'connecting') return 'Menghubungkan…'
+    if (this.realtimeStatus === 'error') return 'Sinkron tertunda'
+    return 'Siap'
+  },
+  categoryUsageCount(index) {
+    return this.itineraries.filter(item => item.category === index).length + this.expenses.filter(item => item.category === index).length
+  },
+  syncSettingsForm(force = false) {
+    if (!this.trip) return
+    if (!force && this.page === 'settings' && this.settingsDirty) return
+    this.settingsForm = {
+      name: this.trip.name || '',
+      destination: this.trip.destination || '',
+      start_date: this.trip.start_date || '',
+      end_date: this.trip.end_date || '',
+      timezone: this.trip.timezone || 'Asia/Jakarta',
+      budget_total: String(this.trip.budget_total ?? 0)
+    }
+    this.settingsInitial = JSON.stringify(this.settingsForm)
+  },
   get pushAvailable() { return !demo && !!supabase && pushSupported(vapidPublicKey) },
   get pushHelp() {
     if (demo) return 'Mode demo tidak mengirim push. Aktifkan setelah data Supabase siap.'
@@ -85,7 +133,7 @@ window.app = () => ({
     const planned = this.itineraries.filter(item => item.status === 'planned').sort((a, b) => `${a.activity_date}${a.start_time}${a.id}`.localeCompare(`${b.activity_date}${b.start_time}${b.id}`))
     return planned.find(item => item.activity_date === date && item.start_time <= time && item.end_time > time) || planned.find(item => item.activity_date > date || item.activity_date === date && item.start_time >= time) || null
   },
-  get sheetTitle() { return ({ trip: 'Buat perjalanan', itinerary: this.form.id ? 'Edit kegiatan' : 'Tambah kegiatan', expense: this.form.id ? 'Edit pengeluaran' : 'Catat pengeluaran', checklist: this.form.id ? 'Edit item' : 'Tambah item', about: 'Tentang demo' })[this.sheet] || '' },
+  get sheetTitle() { return ({ trip: 'Buat perjalanan', itinerary: this.form.id ? 'Edit kegiatan' : 'Tambah kegiatan', expense: this.form.id ? 'Edit pengeluaran' : 'Catat pengeluaran', checklist: this.form.id ? 'Edit item' : 'Tambah item', category: 'Edit kategori', about: 'Tentang demo' })[this.sheet] || '' },
   statusLabel(status) { return ({ planned: 'Direncanakan', done: 'Selesai', skipped: 'Dilewati' })[status] },
   activityActual(id) { return this.linkedExpenses(id).reduce((n, item) => n + item.amount, 0) },
   linkedExpenses(id) { return this.expenses.filter(item => item.itinerary_id === id) },
@@ -105,7 +153,94 @@ window.app = () => ({
     })
   },
   canDeleteTrip(item) { return demo || (!!item.owner_id && item.owner_id === this.user?.id) },
+  clearTripState() {
+    this.stopRealtime()
+    this.trip = null; this.trips = []; this.itineraries = []; this.expenses = []; this.checklists = []
+    this.categories = []; this.categoryRows = []; this.members = []; this.invites = []; this.latestInvite = null
+    this.settingsForm = { name: '', destination: '', start_date: '', end_date: '', timezone: 'Asia/Jakarta', budget_total: '0' }
+    this.settingsInitial = ''; this.settingsError = ''; this.categoryError = ''; this.invitesError = ''
+  },
+  stopRealtime() {
+    clearTimeout(this.refreshTimer)
+    this.refreshTimer = null
+    if (this.realtimeCleanup) { this.realtimeCleanup(); this.realtimeCleanup = null }
+    this.realtimeTripId = ''
+    this.realtimeStatus = 'idle'
+  },
+  syncRealtime() {
+    if (demo || !supabase || !this.user || !this.trip?.id || ['trips', 'auth', 'invite'].includes(this.page)) {
+      this.stopRealtime()
+      return
+    }
+    if (this.realtimeTripId === this.trip.id && this.realtimeCleanup) return
+    this.stopRealtime()
+    const tripId = this.trip.id
+    this.realtimeTripId = tripId
+    this.realtimeStatus = 'connecting'
+    this.realtimeCleanup = subscribeTrip(tripId, {
+      onChange: () => this.scheduleRefresh(250),
+      onStatus: status => {
+        if (this.realtimeTripId !== tripId) return
+        if (status === 'SUBSCRIBED') {
+          this.realtimeStatus = 'live'
+          this.scheduleRefresh(60)
+        } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
+          this.realtimeStatus = 'error'
+        } else if (status === 'CLOSED') {
+          this.realtimeStatus = 'idle'
+        }
+      }
+    })
+  },
+  scheduleRefresh(delay = 250) {
+    if (!this.trip?.id || ['trips', 'auth', 'invite'].includes(this.page)) return
+    clearTimeout(this.refreshTimer)
+    this.refreshTimer = setTimeout(() => this.refreshCurrentTrip(), delay)
+  },
+  async refreshCurrentTrip({ manual = false } = {}) {
+    if (!repository || !this.trip?.id || ['trips', 'auth', 'invite'].includes(this.page)) return
+    if (!this.online) {
+      if (manual) this.notify('Anda sedang offline.')
+      return
+    }
+    const tripId = this.trip.id
+    const reqId = ++this.requestId
+    this.syncing = true
+    try {
+      const [trips, data] = await Promise.all([
+        supabase && !this.user ? [] : repository.listTrips(),
+        repository.getTrip(tripId)
+      ])
+      if (reqId !== this.requestId || this.trip?.id !== tripId) return
+      this.trips = trips
+      Object.assign(this, data)
+      if (!this.days.includes(this.selectedDay)) {
+        const today = localDate(data.trip.timezone)
+        this.selectedDay = this.days.includes(today) ? today : today < data.trip.start_date ? data.trip.start_date : data.trip.end_date
+      }
+      this.syncSettingsForm(false)
+      if (this.page === 'settings' && this.isOwner && !demo && !this.inviteCreating) {
+        this.loadInvites({ silent: true })
+      }
+      if (manual) this.notify('Data diperbarui.')
+    } catch (error) {
+      if (reqId !== this.requestId) return
+      if (supabase && ['PGRST116', '42501'].includes(error.code)) {
+        this.clearTripState()
+        this.sheet = ''
+        this.go('#/trips')
+        this.notify('Perjalanan tidak tersedia atau akses telah dicabut.')
+        return
+      }
+      if (manual) this.notify(error.message)
+    } finally {
+      if (reqId === this.requestId) { this.syncing = false; this.$nextTick(refreshIcons) }
+    }
+  },
   async init() {
+    window.addEventListener('focus', () => this.scheduleRefresh(150))
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) this.scheduleRefresh(150) })
+    window.addEventListener('online', () => { this.online = true; this.scheduleRefresh(150) })
     if (!demo && !supabase) {
       this.loading = false
       this.error = configured ? 'Konfigurasi Supabase tidak valid. Periksa .env.local.' : 'Konfigurasi belum tersedia. Isi .env.local atau aktifkan VITE_DEMO_MODE=true.'
@@ -119,11 +254,23 @@ window.app = () => ({
         this.user = data.user
       } catch (error) { this.error = error.message; this.loading = false; return }
       supabase.auth.onAuthStateChange((event, session) => {
-        if (event === 'SIGNED_OUT') { clearLocalPush().catch(() => {}); this.pushEnabled = false; this.pushMessage = ''; this.requestId++; this.user = null; this.trip = null; this.trips = []; this.itineraries = []; this.expenses = []; this.checklists = []; this.categories = []; this.categoryRows = []; this.sheet = ''; this.go('#/auth') }
-        else if (event === 'PASSWORD_RECOVERY') { this.user = session?.user; this.setAuthMode('new-password'); this.go('#/auth') }
-        else if (session?.user && this.user?.id !== session.user.id) { clearLocalPush().catch(() => {}).then(() => this.refreshPushState()); this.pushEnabled = false; this.pushMessage = ''; this.requestId++; this.trip = null; this.trips = []; this.itineraries = []; this.expenses = []; this.checklists = []; this.categories = []; this.categoryRows = []; this.sheet = ''; this.user = session.user; this.go('#/trips') }
+        if (event === 'SIGNED_OUT') {
+          clearLocalPush().catch(() => {})
+          this.pushEnabled = false; this.pushMessage = ''; this.requestId++
+          this.user = null; this.clearTripState(); this.sheet = ''
+          this.go('#/auth')
+        } else if (event === 'PASSWORD_RECOVERY') {
+          this.user = session?.user; this.setAuthMode('new-password'); this.go('#/auth')
+        } else if (session?.user && this.user?.id !== session.user.id) {
+          clearLocalPush().catch(() => {}).then(() => this.refreshPushState())
+          this.pushEnabled = false; this.pushMessage = ''; this.requestId++
+          this.clearTripState(); this.sheet = ''; this.user = session.user
+          this.go(this.pendingInviteToken ? `#/invite/${this.pendingInviteToken}` : '#/trips')
+        }
       })
-      if (!this.user && !location.hash.startsWith('#/invite/')) history.replaceState(null, '', '#/auth')
+      const initialInvite = location.hash.match(/^#\/invite\/([^/?#]+)$/)
+      if (initialInvite) this.pendingInviteToken = initialInvite[1]
+      if (!this.user && !initialInvite) history.replaceState(null, '', '#/auth')
       if (this.user && (!location.hash || location.hash === '#/auth')) history.replaceState(null, '', '#/trips')
     }
     if (!location.hash || location.hash === '#/') history.replaceState(null, '', '#/trips')
@@ -143,13 +290,31 @@ window.app = () => ({
     if (fromHashChange && this.lastNavigationHash === location.hash) return
     this.lastNavigationHash = location.hash
     const id = ++this.requestId
-    const route = location.hash.match(/^#\/trips\/([^/]+)\/(overview|itinerary|budget|checklist|recap)$/)
-    if (supabase && !this.user && location.hash !== '#/auth') { history.replaceState(null, '', '#/auth'); return this.navigate() }
-    if (!route && !['#/trips', '#/auth'].includes(location.hash)) { history.replaceState(null, '', '#/trips'); return this.navigate() }
+    const route = location.hash.match(/^#\/trips\/([^/]+)\/(overview|itinerary|budget|checklist|recap|settings)$/)
+    const inviteRoute = location.hash.match(/^#\/invite\/([^/?#]+)$/)
+    if (inviteRoute) this.pendingInviteToken = inviteRoute[1]
+    if (supabase && !this.user && location.hash !== '#/auth') {
+      history.replaceState(null, '', '#/auth')
+      return this.navigate()
+    }
+    if (!route && !inviteRoute && !['#/trips', '#/auth'].includes(location.hash)) {
+      history.replaceState(null, '', '#/trips')
+      return this.navigate()
+    }
     const switching = !route || this.trip?.id !== route[1]
-    this.page = route ? route[2] : location.hash === '#/auth' ? 'auth' : 'trips'
+    if (!route) this.stopRealtime()
+    this.page = inviteRoute ? 'invite' : route ? route[2] : location.hash === '#/auth' ? 'auth' : 'trips'
+    if (inviteRoute) {
+      this.trip = null
+      this.inviteToken = inviteRoute[1]
+      this.inviteError = ''
+      if (!this.inviteDisplayName) this.inviteDisplayName = this.authDisplayName.trim() || this.user?.email?.split('@')[0] || ''
+      this.loading = false; this.error = ''
+      this.$nextTick(refreshIcons)
+      return
+    }
     this.loading = true; this.error = ''
-    if (switching) this.trip = null
+    if (switching) { this.trip = null; this.latestInvite = null; this.invites = [] }
     window.scrollTo({ top: 0, behavior: 'instant' })
     try {
       const trips = supabase && !this.user ? [] : await repository.listTrips()
@@ -161,10 +326,13 @@ window.app = () => ({
         Object.assign(this, data)
         const today = localDate(data.trip.timezone)
         if (switching || !this.days.includes(this.selectedDay)) this.selectedDay = this.days.includes(today) ? today : today < data.trip.start_date ? data.trip.start_date : data.trip.end_date
+        this.syncSettingsForm(switching)
+        this.syncRealtime()
+        if (route[2] === 'settings' && this.isOwner && !demo) this.loadInvites()
       }
     } catch (error) {
       if (id === this.requestId) {
-        if (route && supabase && ['PGRST116', '42501'].includes(error.code)) { this.trip = null; this.go('#/trips'); this.notify('Perjalanan tidak tersedia atau akses telah dicabut.'); return }
+        if (route && supabase && ['PGRST116', '42501'].includes(error.code)) { this.clearTripState(); this.go('#/trips'); this.notify('Perjalanan tidak tersedia atau akses telah dicabut.'); return }
         this.error = error.code === 'PGRST205' ? 'Database aplikasi belum disiapkan. Terapkan migration development yang sudah direview, lalu coba lagi.' : error.message
       }
     }
@@ -210,7 +378,7 @@ window.app = () => ({
         this.user = response.data.user || this.user
         this.setAuthMode('login')
         this.notify('Kata sandi berhasil diperbarui.')
-        this.go('#/trips')
+        this.go(this.pendingInviteToken ? `#/invite/${this.pendingInviteToken}` : '#/trips')
       } else if (this.authMode === 'reset') {
         this.authPassword = ''
         this.authNotice = `Tautan reset dikirim ke ${email}. Periksa kotak masuk dan folder spam.`
@@ -219,7 +387,7 @@ window.app = () => ({
         this.authNotice = `Pendaftaran berhasil. Periksa ${email} untuk verifikasi akun.`
       } else {
         this.user = response.data.user
-        this.go('#/trips')
+        this.go(this.pendingInviteToken ? `#/invite/${this.pendingInviteToken}` : '#/trips')
         this.refreshPushState()
       }
       this.authPassword = ''
@@ -234,13 +402,18 @@ window.app = () => ({
   },
   notify(message) { this.toast = message; clearTimeout(this.toastTimer); this.toastTimer = setTimeout(() => this.toast = '', 3200) },
   openSheet(kind, item = null, linkedId = '') {
+    if (!['about', 'trip'].includes(kind) && this.trip?.archived_at) {
+      this.notify('Perjalanan diarsipkan (hanya baca).')
+      return
+    }
     this.trigger = document.activeElement
     this.sheet = kind; this.formError = ''
     const defaults = {
       trip: { name: '', destination: '', start_date: '', end_date: '', budget_total: '0' },
       itinerary: { title: '', activity_date: this.selectedDay, start_time: '09:00', end_time: '10:00', category: 0, estimated_cost: '0', status: 'planned', location_name: '', maps_url: '', notes: '' },
       expense: { title: '', expense_date: localDate(this.trip?.timezone), category: 0, amount: '', itinerary_id: linkedId, notes: '' },
-      checklist: { title: '', group_name: 'Barang bawaan', is_checked: false }
+      checklist: { title: '', group_name: 'Barang bawaan', is_checked: false },
+      category: { name: '' }
     }
     this.form = { ...(defaults[kind] || {}), ...(item ? { ...item } : {}) }
     this.initialForm = JSON.stringify(this.form)
@@ -287,7 +460,7 @@ window.app = () => ({
   trapFocus(event) { this.trapFocusWithin(event, this.$refs.dialog) },
   confirmTrapFocus(event) { this.trapFocusWithin(event, this.$refs.confirmDialog) },
   async submit() {
-    if (this.saving || !this.online || this.trip?.archived_at) return
+    if (this.saving || !this.online || (this.sheet !== 'trip' && this.trip?.archived_at)) return
     this.formError = ''; this.saving = true
     try {
       const f = { ...this.form }
@@ -299,6 +472,12 @@ window.app = () => ({
         f.budget_total = amount(f.budget_total)
         const saved = await repository.saveTrip(f, this.authDisplayName.trim() || this.user?.email?.split('@')[0] || 'Saya')
         this.closeSheet(true); this.go(`#/trips/${saved.id}/overview`)
+      } else if (kind === 'category') {
+        if (!this.isOwner) throw new Error('Hanya owner yang dapat mengubah kategori.')
+        f.name = (f.name || '').trim()
+        if (!f.name || f.name.length > 80) throw new Error('Nama kategori harus 1–80 karakter.')
+        await repository.saveCategory(this.trip.id, f)
+        this.closeSheet(true); await this.refreshCurrentTrip(); this.notify('Kategori diperbarui.')
       } else {
         f.trip_id = this.trip.id
         f.title = f.title.trim()
@@ -319,11 +498,19 @@ window.app = () => ({
         await repository.save(kind, f, this.categoryRows)
         this.closeSheet(true); await this.navigate(); this.notify(demo ? 'Perubahan tersimpan di demo.' : 'Perubahan tersimpan.')
       }
-    } catch (error) { this.formError = error.message }
+    } catch (error) {
+      if (error.code === 'STALE_DATA') await this.refreshCurrentTrip()
+      this.formError = error.message
+    }
     finally { this.saving = false }
   },
   async removeEntry() {
     if (this.saving || !this.form.id || !this.online || this.trip?.archived_at) return
+    if (this.sheet === 'category') {
+      const ok = await this.deleteCategory(this.form, this.form.index)
+      if (ok) this.closeSheet(true)
+      return
+    }
     const linked = this.sheet === 'itinerary' ? this.linkedExpenses(this.form.id) : []
     const linkedTotal = linked.reduce((n, item) => n + item.amount, 0)
     const title = { itinerary: 'Hapus kegiatan?', expense: 'Hapus pengeluaran?', checklist: 'Hapus item?' }[this.sheet] || 'Hapus item?'
@@ -335,6 +522,192 @@ window.app = () => ({
     try { await repository.remove(this.sheet, this.trip.id, this.form.id); this.closeSheet(true); await this.navigate(); this.notify(demo ? 'Item dihapus dari demo.' : 'Item dihapus.') }
     catch (error) { this.formError = error.message }
     finally { this.saving = false; this.removing = false }
+  },
+  async saveTripSettings() {
+    if (this.settingsSaving || !this.trip || !this.isOwner || this.trip.archived_at) return
+    if (!this.online) { this.settingsError = 'Tidak dapat menyimpan saat offline.'; return }
+    this.settingsError = ''; this.settingsSaving = true
+    try {
+      const f = { ...this.settingsForm }
+      f.name = f.name.trim(); f.destination = f.destination.trim()
+      if (!f.name || !f.destination || !f.start_date || !f.end_date || f.start_date > f.end_date || (Date.parse(`${f.end_date}T00:00:00Z`) - Date.parse(`${f.start_date}T00:00:00Z`)) / 86400000 >= 366) {
+        throw new Error('Isi nama, destinasi, dan rentang tanggal yang valid (maksimal 366 hari).')
+      }
+      const outside = activitiesOutsideTripDates(this.itineraries, f.start_date, f.end_date)
+      if (outside.length) {
+        throw new Error(`Ada ${outside.length} kegiatan di luar rentang tanggal baru. Pindahkan atau hapus kegiatan tersebut terlebih dahulu.`)
+      }
+      f.budget_total = amount(f.budget_total)
+      await repository.updateTrip(this.trip.id, f)
+      await this.refreshCurrentTrip()
+      this.syncSettingsForm(true)
+      this.notify('Pengaturan perjalanan disimpan.')
+    } catch (error) { this.settingsError = error.message }
+    finally { this.settingsSaving = false; this.$nextTick(refreshIcons) }
+  },
+  async addCategory() {
+    if (this.categoryBusy || !this.trip || !this.isOwner || this.trip.archived_at) return
+    if (!this.online) { this.categoryError = 'Tidak dapat menambah kategori saat offline.'; return }
+    this.categoryError = ''; this.categoryBusy = true
+    try {
+      const name = this.newCategoryName.trim()
+      if (!name || name.length > 80) throw new Error('Nama kategori harus 1–80 karakter.')
+      await repository.saveCategory(this.trip.id, { name, sort_order: this.categoryRows.length })
+      this.newCategoryName = ''
+      await this.refreshCurrentTrip()
+      this.notify('Kategori ditambahkan.')
+    } catch (error) { this.categoryError = error.message }
+    finally { this.categoryBusy = false; this.$nextTick(refreshIcons) }
+  },
+  async deleteCategory(row, index) {
+    if (this.categoryBusy || !this.trip || !this.isOwner || this.trip.archived_at || !this.online) return false
+    this.categoryError = ''
+    if (this.categoryRows.length <= 1) {
+      const msg = 'Sisakan minimal satu kategori untuk mencatat pengeluaran.'
+      this.categoryError = msg; this.formError = msg
+      return false
+    }
+    const used = this.categoryUsageCount(index)
+    if (used > 0) {
+      const msg = `Kategori “${row.name}” masih dipakai oleh ${used} kegiatan/pengeluaran. Pindahkan dulu sebelum menghapus.`
+      this.categoryError = msg; this.formError = msg
+      return false
+    }
+    const confirmed = await this.ask({ title: 'Hapus kategori?', message: `Kategori “${row.name}” akan dihapus dari perjalanan ini.`, confirmLabel: 'Hapus kategori', tone: 'danger' })
+    if (!confirmed) return false
+    this.categoryBusy = true
+    try {
+      await repository.removeCategory(this.trip.id, row.id)
+      await this.refreshCurrentTrip()
+      this.notify('Kategori dihapus.')
+      return true
+    } catch (error) {
+      this.categoryError = error.message
+      this.formError = error.message
+      return false
+    } finally { this.categoryBusy = false; this.$nextTick(refreshIcons) }
+  },
+  async loadInvites({ silent = false } = {}) {
+    if (demo || !this.trip || !this.isOwner) return
+    if (!silent) this.invitesLoading = true
+    this.invitesError = ''
+    try { this.invites = await repository.listInvites(this.trip.id) }
+    catch (error) { if (!silent) this.invitesError = error.message }
+    finally { if (!silent) this.invitesLoading = false; this.$nextTick(refreshIcons) }
+  },
+  async createInvite() {
+    if (this.inviteCreating || !this.trip || !this.isOwner || this.trip.archived_at || !this.online) return
+    this.invitesError = ''; this.inviteCreating = true
+    try {
+      const created = await repository.createInvite(this.trip.id)
+      const url = `${location.origin}${location.pathname}#/invite/${created.token}`
+      this.latestInvite = { url, expires_at: created.expires_at }
+      await this.loadInvites({ silent: true })
+      this.notify('Link undangan dibuat (berlaku 48 jam, sekali pakai).')
+    } catch (error) { this.invitesError = error.message }
+    finally { this.inviteCreating = false; this.$nextTick(refreshIcons) }
+  },
+  async copyInviteLink() {
+    if (!this.latestInvite?.url) return
+    try {
+      await navigator.clipboard.writeText(this.latestInvite.url)
+      this.notify('Link undangan disalin.')
+    } catch {
+      this.notify('Salin manual dari kotak tautan di atas.')
+    }
+  },
+  async shareInviteLink() {
+    if (!this.latestInvite?.url || !navigator.share) return
+    try {
+      await navigator.share({ title: `Gabung ke ${this.trip?.name || 'Our Trip'}`, text: `Yuk gabung ke rencana perjalanan ${this.trip?.name || 'Our Trip'}:`, url: this.latestInvite.url })
+    } catch (error) {
+      if (error?.name !== 'AbortError') this.notify('Gagal membuka dialog bagikan.')
+    }
+  },
+  inviteStatus(invite) {
+    if (invite.used_at) return 'Sudah dipakai'
+    if (invite.revoked_at) return 'Dibatalkan'
+    if (Date.parse(invite.expires_at) <= Date.now()) return 'Kedaluwarsa'
+    return 'Aktif'
+  },
+  async revokeInvite(invite) {
+    if (this.revokingInviteId || !this.isOwner || !this.online) return
+    const confirmed = await this.ask({ title: 'Batalkan undangan?', message: 'Link undangan ini tidak akan bisa digunakan lagi.', confirmLabel: 'Batalkan undangan', tone: 'danger' })
+    if (!confirmed) return
+    this.revokingInviteId = invite.id
+    try {
+      await repository.revokeInvite(invite.id)
+      this.latestInvite = null
+      await this.loadInvites({ silent: true })
+      this.notify('Undangan dibatalkan.')
+    } catch (error) { this.invitesError = error.message }
+    finally { this.revokingInviteId = ''; this.$nextTick(refreshIcons) }
+  },
+  async acceptInvite() {
+    if (this.inviteBusy || !this.online) return
+    this.inviteError = ''
+    if (demo) { this.inviteError = 'Undangan perjalanan hanya tersedia pada mode Supabase online.'; return }
+    if (!isValidInviteToken(this.inviteToken)) { this.inviteError = 'Format tautan undangan tidak valid.'; return }
+    const displayName = this.inviteDisplayName.trim()
+    if (!displayName || displayName.length > 80) { this.inviteError = 'Isi nama tampilan Anda (1–80 karakter).'; return }
+    this.inviteBusy = true
+    try {
+      const tripId = await repository.joinTrip(this.inviteToken, displayName)
+      this.pendingInviteToken = ''
+      this.inviteToken = ''
+      history.replaceState(null, '', `#/trips/${tripId}/overview`)
+      await this.navigate()
+      this.notify('Berhasil bergabung ke perjalanan.')
+    } catch (error) { this.inviteError = error.message }
+    finally { this.inviteBusy = false; this.$nextTick(refreshIcons) }
+  },
+  async removeMember(member) {
+    if (this.memberBusyId || !this.trip || !this.isOwner || !this.online) return
+    const confirmed = await this.ask({ title: 'Cabut akses anggota?', message: `“${member.display_name}” tidak lagi dapat melihat atau mengubah perjalanan ini.`, confirmLabel: 'Cabut akses', tone: 'danger' })
+    if (!confirmed) return
+    this.memberBusyId = member.user_id
+    try {
+      await repository.removeMember(this.trip.id, member.user_id)
+      await this.refreshCurrentTrip()
+      this.notify('Akses anggota dicabut.')
+    } catch (error) { this.notify(error.message) }
+    finally { this.memberBusyId = ''; this.$nextTick(refreshIcons) }
+  },
+  async leaveTrip() {
+    if (this.leavingBusy || !this.trip || this.isOwner || !this.online) return
+    const confirmed = await this.ask({ title: 'Keluar dari perjalanan?', message: `Anda akan keluar dari “${this.trip.name}” dan tidak dapat membukanya lagi tanpa undangan baru.`, confirmLabel: 'Keluar', tone: 'danger' })
+    if (!confirmed) return
+    this.leavingBusy = true
+    try {
+      await repository.leaveTrip(this.trip.id)
+      this.clearTripState()
+      history.replaceState(null, '', '#/trips')
+      await this.navigate()
+      this.notify('Anda telah keluar dari perjalanan.')
+    } catch (error) { this.notify(error.message) }
+    finally { this.leavingBusy = false; this.$nextTick(refreshIcons) }
+  },
+  async toggleArchive() {
+    if (this.archiveBusy || !this.trip || !this.isOwner || !this.online) return
+    const archiving = !this.trip.archived_at
+    const confirmed = await this.ask({
+      title: archiving ? 'Arsipkan perjalanan?' : 'Pulihkan perjalanan?',
+      message: archiving
+        ? `“${this.trip.name}” akan menjadi hanya-baca untuk semua anggota hingga dipulihkan kembali.`
+        : `“${this.trip.name}” dapat diubah kembali oleh semua anggota.`,
+      confirmLabel: archiving ? 'Arsipkan' : 'Pulihkan',
+      tone: 'primary'
+    })
+    if (!confirmed) return
+    this.archiveBusy = true
+    try {
+      if (archiving) await repository.archiveTrip(this.trip.id)
+      else await repository.restoreTrip(this.trip.id)
+      await this.refreshCurrentTrip()
+      this.syncSettingsForm(true)
+      this.notify(archiving ? 'Perjalanan diarsipkan.' : 'Perjalanan dipulihkan.')
+    } catch (error) { this.settingsError = error.message; this.notify(error.message) }
+    finally { this.archiveBusy = false; this.$nextTick(refreshIcons) }
   },
   async deleteItinerary(item) {
     if (this.saving || this.removing || this.deletingEntryId || !this.online || this.trip?.archived_at) {
@@ -367,8 +740,8 @@ window.app = () => ({
     try {
       await repository.deleteTrip(item.id, item.name)
       if (this.trip?.id === item.id) {
-        this.trip = null; this.trips = []; this.itineraries = []; this.expenses = []; this.checklists = []
-        this.categories = []; this.categoryRows = []; this.sheet = ''
+        this.clearTripState()
+        this.sheet = ''
         history.replaceState(null, '', '#/trips')
       }
       await this.navigate()
@@ -378,13 +751,13 @@ window.app = () => ({
   },
   async toggleCheck(item) {
     if (!this.online || this.trip?.archived_at) { this.notify('Perjalanan tidak dapat diubah saat offline atau diarsipkan.'); return }
-    try { await repository.save('checklist', { ...item, is_checked: !item.is_checked }, this.categoryRows); await this.navigate() }
-    catch (error) { this.notify(error.message) }
+    try { await repository.save('checklist', { ...item, is_checked: !item.is_checked }, this.categoryRows); await this.refreshCurrentTrip() }
+    catch (error) { if (error.code === 'STALE_DATA') await this.refreshCurrentTrip(); this.notify(error.message) }
   },
   async setStatus(item, status) {
     if (!this.online || this.trip?.archived_at) { this.notify('Perjalanan tidak dapat diubah saat offline atau diarsipkan.'); return }
-    try { await repository.save('itinerary', { ...item, status }, this.categoryRows); await this.navigate(); this.notify('Status kegiatan diperbarui.') }
-    catch (error) { this.notify(error.message) }
+    try { await repository.save('itinerary', { ...item, status }, this.categoryRows); await this.refreshCurrentTrip(); this.notify('Status kegiatan diperbarui.') }
+    catch (error) { if (error.code === 'STALE_DATA') await this.refreshCurrentTrip(); this.notify(error.message) }
   }
 })
 

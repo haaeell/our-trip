@@ -29,16 +29,17 @@
   <title>Our Trip — Rencanakan perjalanan bersama</title>
 </head>
 <body>
-  <div x-data="app()" x-init="init()" @click.capture="handleRouteClick($event)" @hashchange.window="navigate(true)" @online.window="online = true" @offline.window="online = false" @keydown.escape.window="handleEscape()" class="app-shell" x-cloak>
+  <div x-data="app()" x-init="init()" @click.capture="handleRouteClick($event)" @hashchange.window="navigate(true)" @offline.window="online = false" @keydown.escape.window="handleEscape()" class="app-shell" x-cloak>
     <div x-show="demoMode" class="demo-banner">MODE DEMO <span class="banner-separator">·</span> Data contoh, direset saat halaman dimuat ulang</div>
     <div x-show="!online" role="status" class="offline-banner">Anda sedang offline. Perubahan belum dapat disimpan.</div>
     <div x-show="loading" class="top-progress" role="progressbar" aria-label="Memuat data"></div>
     <header class="topbar">
       <a href="#/trips" class="brand" aria-label="Our Trip — daftar perjalanan"><span class="brand-mark"><img src="/favicon.svg" alt="" width="32" height="32"></span> our trip<span class="brand-dot">.</span></a>
       <div class="header-actions">
-        <template x-if="trip && page !== 'trips' && page !== 'auth'"><a href="#/trips" class="header-link"><i data-lucide="chevron-left"></i> Semua trip</a></template>
+        <template x-if="trip && !['trips','auth','invite'].includes(page)"><a href="#/trips" class="header-link"><i data-lucide="chevron-left"></i> <span>Semua trip</span></a></template>
+        <template x-if="trip && !['trips','auth','invite'].includes(page)"><a :href="`#/trips/${trip.id}/settings`" class="icon-button header-settings" :class="page === 'settings' ? 'active' : ''" :aria-current="page === 'settings' ? 'page' : null" aria-label="Pengaturan perjalanan"><i data-lucide="settings"></i></a></template>
         <button x-show="demoMode" type="button" class="icon-button" aria-label="Tentang demo" @click="openSheet('about')"><i data-lucide="circle-help"></i></button>
-        <button x-show="!demoMode && user" type="button" class="text-button logout-button" @click="logout()"><i data-lucide="log-out"></i> Keluar</button>
+        <button x-show="!demoMode && user" type="button" class="text-button logout-button" @click="logout()"><i data-lucide="log-out"></i> <span>Keluar</span></button>
       </div>
     </header>
 
@@ -70,6 +71,7 @@
                   <h2 x-text="authHeading"></h2>
                   <p x-text="authSubheading"></p>
                 </div>
+                <div x-show="pendingInviteToken" role="status" class="notice success auth-notice auth-invite-hint"><i data-lucide="user-plus"></i><span>Masuk atau daftar akun terlebih dahulu untuk menerima undangan perjalanan.</span></div>
                 <div class="auth-tabs" x-show="['login', 'register'].includes(authMode)" role="tablist" aria-label="Pilih mode akun">
                   <button type="button" role="tab" :aria-selected="authMode === 'login'" :class="authMode === 'login' ? 'active' : ''" @click="setAuthMode('login')"><i data-lucide="log-in"></i> Masuk</button>
                   <button type="button" role="tab" :aria-selected="authMode === 'register'" :class="authMode === 'register' ? 'active' : ''" @click="setAuthMode('register')"><i data-lucide="user-plus"></i> Daftar</button>
@@ -98,14 +100,54 @@
             </div>
           </section>
 
-          <section x-show="page === 'trips'" class="page">
-            <div class="page-heading"><div><span class="eyebrow">TEMPAT SEMUA RENCANA BERMULA</span><h1>Perjalananmu<span class="period">.</span></h1><p class="subheading">Pilih perjalanan, lalu lanjutkan ceritanya.</p></div><button type="button" class="button primary" @click="openSheet('trip')"><i data-lucide="plus"></i> Buat trip</button></div>
-            <div x-show="!trips.length" class="empty"><i data-lucide="map"></i><h2>Belum ada perjalanan</h2><p>Mulai dengan membuat perjalanan pertama.</p><button type="button" class="button primary" @click="openSheet('trip')"><i data-lucide="plus"></i> Buat perjalanan</button></div>
-            <div class="trip-list"><template x-for="item in trips" :key="item.id"><div class="trip-card"><a class="trip-card-link" :href="`#/trips/${item.id}/overview`"><div class="trip-art"><i data-lucide="map-pin"></i><span x-text="item.destination"></span></div><div class="trip-body"><div><span class="eyebrow" x-text="tripStatus(item)"></span><h2 x-text="item.name"></h2><p class="muted" x-text="`${dateLabel(item.start_date)} – ${dateLabel(item.end_date)}`"></p></div><div class="trip-footer"><span x-text="`Budget ${money(item.budget_total)}`"></span><i data-lucide="arrow-up-right"></i></div></div></a><button type="button" class="icon-button trip-menu" x-show="canDeleteTrip(item)" :disabled="deletingId === item.id || !online" :aria-label="`Hapus perjalanan ${item.name}`" @click="deleteTrip(item)"><span x-show="deletingId !== item.id"><i data-lucide="ellipsis-vertical"></i></span><span class="spinner" x-show="deletingId === item.id" aria-hidden="true"></span></button></div></template></div>
+          <section x-show="page === 'invite'" class="narrow-page invite-page">
+            <div class="panel invite-card">
+              <span class="auth-badge"><i data-lucide="user-plus"></i></span>
+              <span class="eyebrow">UNDANGAN PERJALANAN</span>
+              <h1>Gabung ke perjalanan bersama<span class="period">.</span></h1>
+              <p class="subheading">Masukkan nama tampilan yang akan dilihat pemilik dan anggota lain di perjalanan ini.</p>
+              <form @submit.prevent="acceptInvite()" class="field-stack invite-form">
+                <label>Nama tampilan Anda
+                  <input x-model="inviteDisplayName" required maxlength="80" placeholder="Misalnya: Raka atau Dinda">
+                </label>
+                <div x-show="inviteError" role="alert" class="notice error auth-notice"><i data-lucide="circle-alert"></i><span x-text="inviteError"></span></div>
+                <div class="invite-actions">
+                  <a href="#/trips" class="button secondary">Batal</a>
+                  <button type="submit" class="button primary" :disabled="inviteBusy || !online">
+                    <span class="btn-icon" x-show="!inviteBusy"><i data-lucide="user-plus"></i></span>
+                    <span class="spinner" x-show="inviteBusy" aria-hidden="true"></span>
+                    <span x-text="inviteBusy ? 'Bergabung…' : 'Gabung perjalanan'"></span>
+                  </button>
+                </div>
+              </form>
+            </div>
           </section>
 
-          <template x-if="trip && !['auth','trips'].includes(page)"><div class="page">
-            <div class="trip-context"><span><i data-lucide="map-pin"></i> <span x-text="trip.destination"></span></span><span class="context-divider">/</span><span x-text="trip.name"></span></div>
+          <section x-show="page === 'trips'" class="page">
+            <div class="page-heading"><div><span class="eyebrow">TEMPAT SEMUA RENCANA BERMULA</span><h1>Perjalananmu<span class="period">.</span></h1><p class="subheading">Pilih perjalanan, lalu lanjutkan ceritanya.</p></div><button type="button" class="button primary" @click="openSheet('trip')"><i data-lucide="plus"></i> Buat trip</button></div>
+            <div x-show="trips.length" class="trip-filter-bar" role="tablist" aria-label="Filter status perjalanan">
+              <button type="button" role="tab" :aria-selected="tripFilter === 'all'" :class="tripFilter === 'all' ? 'active' : ''" @click="tripFilter = 'all'" x-text="`Semua (${trips.length})`"></button>
+              <button type="button" role="tab" :aria-selected="tripFilter === 'active'" :class="tripFilter === 'active' ? 'active' : ''" @click="tripFilter = 'active'" x-text="`Aktif (${activeTripCount})`"></button>
+              <button type="button" role="tab" :aria-selected="tripFilter === 'archived'" :class="tripFilter === 'archived' ? 'active' : ''" @click="tripFilter = 'archived'" x-text="`Arsip (${archivedTripCount})`"></button>
+            </div>
+            <div x-show="!trips.length" class="empty"><i data-lucide="map"></i><h2>Belum ada perjalanan</h2><p>Mulai dengan membuat perjalanan pertama.</p><button type="button" class="button primary" @click="openSheet('trip')"><i data-lucide="plus"></i> Buat perjalanan</button></div>
+            <div x-show="trips.length && !filteredTrips.length" class="empty compact"><p x-text="tripFilter === 'archived' ? 'Belum ada perjalanan yang diarsipkan.' : 'Tidak ada perjalanan aktif.'"></p></div>
+            <div class="trip-list"><template x-for="item in filteredTrips" :key="item.id"><div class="trip-card" :class="item.archived_at ? 'is-archived' : ''"><a class="trip-card-link" :href="`#/trips/${item.id}/overview`"><div class="trip-art"><i data-lucide="map-pin"></i><span x-text="item.destination"></span><span x-show="item.archived_at" class="trip-archive-pill"><i data-lucide="archive"></i> Arsip</span></div><div class="trip-body"><div><span class="eyebrow" x-text="item.archived_at ? 'DIARSIPKAN' : tripStatus(item)"></span><h2 x-text="item.name"></h2><p class="muted" x-text="`${dateLabel(item.start_date)} – ${dateLabel(item.end_date)}`"></p></div><div class="trip-footer"><span x-text="`Budget ${money(item.budget_total)}`"></span><i data-lucide="arrow-up-right"></i></div></div></a><button type="button" class="icon-button trip-menu" x-show="canDeleteTrip(item)" :disabled="deletingId === item.id || !online" :aria-label="`Hapus perjalanan ${item.name}`" @click="deleteTrip(item)"><span x-show="deletingId !== item.id"><i data-lucide="ellipsis-vertical"></i></span><span class="spinner" x-show="deletingId === item.id" aria-hidden="true"></span></button></div></template></div>
+          </section>
+
+          <template x-if="trip && !['auth','trips','invite'].includes(page)"><div class="page">
+            <div class="trip-context-bar">
+              <div class="trip-context"><span><i data-lucide="map-pin"></i> <span x-text="trip.destination"></span></span><span class="context-divider">/</span><span x-text="trip.name"></span><span x-show="trip.archived_at" class="context-badge">Arsip</span></div>
+              <button type="button" class="sync-pill" :class="realtimeStatus" :disabled="syncing || !online" @click="refreshCurrentTrip({ manual: true })" :aria-label="`Status sinkronisasi: ${realtimeLabel}. Tekan untuk muat ulang.`">
+                <span class="sync-dot" aria-hidden="true"></span>
+                <span x-text="realtimeLabel"></span>
+                <i data-lucide="refresh-cw" :class="syncing ? 'spin-icon' : ''"></i>
+              </button>
+            </div>
+            <div x-show="trip.archived_at" role="status" class="archive-banner">
+              <i data-lucide="archive"></i>
+              <span>Perjalanan ini diarsipkan (hanya baca). <a x-show="isOwner && page !== 'settings'" :href="`#/trips/${trip.id}/settings`">Pulihkan di Pengaturan</a></span>
+            </div>
             <section x-show="page === 'overview'">
               <div class="hero"><div class="hero-pattern" aria-hidden="true"><span></span><span></span><span></span></div><div class="hero-content"><span class="hero-label">PERJALANAN BERIKUTNYA <span class="hero-spark">✳</span></span><h1 x-text="trip.destination"></h1><p x-text="`${dateLabel(trip.start_date)} — ${dateLabel(trip.end_date)}`"></p><span class="hero-pill"><i data-lucide="calendar-days"></i><span x-text="tripStatus(trip)"></span></span></div></div>
               <div class="section-heading first"><div><span class="eyebrow">SEKILAS PERJALANAN</span><h2>Semua dalam kendali.</h2></div></div>
@@ -114,12 +156,12 @@
               <div class="section-heading"><div><span class="eyebrow">APA YANG MENANTI</span><h2>Agenda berikutnya</h2></div><a :href="`#/trips/${trip.id}/itinerary`" class="inline-link">Lihat semua <i data-lucide="arrow-right"></i></a></div>
               <div x-show="!nextActivity" class="empty compact"><p>Belum ada agenda mendatang. Tambahkan kegiatan di Itinerary.</p></div>
               <template x-if="nextActivity"><div class="agenda-card"><div class="agenda-time" x-text="nextActivity.start_time"></div><div class="agenda-info"><strong x-text="nextActivity.title"></strong><span class="muted" x-text="`${dateLabel(nextActivity.activity_date)} · ${categories[nextActivity.category] || 'Tanpa kategori'}`"></span></div><a x-show="safeMaps(nextActivity.maps_url, nextActivity.location_name)" :href="safeMaps(nextActivity.maps_url, nextActivity.location_name)" target="_blank" rel="noopener noreferrer" class="icon-button" aria-label="Buka lokasi di Maps"><i data-lucide="navigation"></i></a></div></template>
-              <button type="button" class="button primary full quick-action" @click="openSheet('expense')"><i data-lucide="plus"></i> Catat pengeluaran</button>
+              <button type="button" class="button primary full quick-action" :disabled="!online || !canEdit" @click="openSheet('expense')"><i data-lucide="plus"></i> Catat pengeluaran</button>
               <div class="panel reminder-card"><div class="reminder-info"><span class="reminder-icon"><i data-lucide="bell"></i></span><div><h2>Pengingat agenda</h2><p>Semua trip Anda, 30 menit sebelum kegiatan dimulai.</p><small x-text="pushMessage || pushHelp"></small></div></div><button type="button" class="button secondary" :disabled="!pushAvailable || pushBusy" @click="togglePush()"><span class="spinner" x-show="pushBusy" aria-hidden="true"></span><span x-text="pushBusy ? 'Memproses…' : pushEnabled ? 'Matikan' : 'Aktifkan'"></span></button></div>
             </section>
 
             <section x-show="page === 'itinerary'" class="itinerary-page">
-              <div class="page-heading"><div><span class="eyebrow">LANGKAH DEMI LANGKAH</span><h1>Itinerary<span class="period">.</span></h1><p class="subheading">Setiap momen ada tempatnya.</p></div><button type="button" class="button primary" aria-label="Tambah kegiatan" @click="openSheet('itinerary')"><i data-lucide="plus"></i> Tambah</button></div>
+              <div class="page-heading"><div><span class="eyebrow">LANGKAH DEMI LANGKAH</span><h1>Itinerary<span class="period">.</span></h1><p class="subheading">Setiap momen ada tempatnya.</p></div><button type="button" class="button primary" :disabled="!online || !canEdit" aria-label="Tambah kegiatan" @click="openSheet('itinerary')"><i data-lucide="plus"></i> Tambah</button></div>
               <div class="day-nav" x-ref="dayNav">
                 <div class="date-strip" aria-label="Pilih tanggal"><template x-for="day in days" :key="day"><button type="button" class="date-pill" :class="selectedDay === day ? 'active' : ''" :aria-pressed="selectedDay === day" @click="selectDay(day)"><span class="date-weekday"><i data-lucide="calendar"></i><span x-text="dateLabel(day,{weekday:'short'})"></span></span><strong x-text="dateLabel(day,{day:'numeric',month:'short'})"></strong><small x-text="dayCount(day) ? `${dayCount(day)} agenda` : 'Kosong'"></small></button></template></div>
               </div>
@@ -128,17 +170,17 @@
                 <div class="day-metrics"><span><span>Estimasi</span><strong x-text="money(dayEstimate(selectedDay))"></strong></span><span><span>Aktual</span><strong x-text="money(dayActual(selectedDay))"></strong></span></div>
                 <div class="progress day-progress"><span :style="`width:${dayItems.length ? dayDone(selectedDay)/dayItems.length*100 : 0}%`"></span></div>
               </div>
-              <div x-show="!dayItems.length" class="empty"><i data-lucide="calendar-plus"></i><h2>Hari ini masih kosong</h2><p>Isi dengan tempat atau aktivitas yang ingin dikunjungi.</p><button type="button" class="button secondary" @click="openSheet('itinerary')"><i data-lucide="plus"></i> Tambah kegiatan</button></div>
-              <div class="timeline"><template x-for="item in dayItems" :key="item.id"><div class="timeline-row"><div class="time-column"><strong x-text="item.start_time"></strong><span x-text="item.end_time"></span></div><div class="timeline-dot"></div><div class="activity-card"><div class="activity-head"><span class="status" :class="item.status" x-show="item.status !== 'planned'" x-text="statusLabel(item.status)"></span><div class="activity-tools"><button type="button" class="icon-button more" :aria-label="`Edit ${item.title}`" @click="openSheet('itinerary',item)"><i data-lucide="pencil"></i></button><button type="button" class="icon-button more delete-activity" :disabled="deletingEntryId === item.id || !online || !!trip?.archived_at" :aria-label="`Hapus ${item.title}`" @click="deleteItinerary(item)"><span x-show="deletingEntryId !== item.id"><i data-lucide="trash-2"></i></span><span class="spinner" x-show="deletingEntryId === item.id" aria-hidden="true"></span></button></div></div><h3 x-text="item.title"></h3><p class="activity-meta"><span class="cat-dot" :style="`background:${categoryColor(item.category)}`"></span><span x-text="categories[item.category] || 'Tanpa kategori'"></span><span class="activity-location" x-show="item.location_name"><i data-lucide="map-pin"></i><span x-text="item.location_name"></span></span></p><div class="activity-cost" x-show="Number(item.estimated_cost) > 0 || activityActual(item.id) > 0"><span x-show="Number(item.estimated_cost) > 0">Estimasi <strong x-text="money(item.estimated_cost)"></strong></span><span class="actual" x-show="activityActual(item.id) > 0">Aktual <strong x-text="money(activityActual(item.id))"></strong></span></div><div class="activity-actions"><button type="button" class="action-button" :class="item.status==='done' ? 'neutral' : 'success'" :aria-label="item.status==='done' ? 'Batalkan status selesai' : 'Tandai selesai'" @click="setStatus(item, item.status==='done' ? 'planned':'done')"><span x-show="item.status!=='done'"><i data-lucide="circle-check"></i></span><span x-show="item.status==='done'"><i data-lucide="rotate-ccw"></i></span><span x-text="item.status==='done' ? 'Batal':'Selesai'"></span></button><button type="button" class="action-button amber" @click="openSheet('expense',null,item.id)"><i data-lucide="receipt"></i><span>Biaya</span></button><a x-show="safeMaps(item.maps_url,item.location_name)" :href="safeMaps(item.maps_url,item.location_name)" target="_blank" rel="noopener noreferrer" class="action-button blue"><i data-lucide="external-link"></i><span>Maps</span></a></div></div></div></template></div>
+              <div x-show="!dayItems.length" class="empty"><i data-lucide="calendar-plus"></i><h2>Hari ini masih kosong</h2><p>Isi dengan tempat atau aktivitas yang ingin dikunjungi.</p><button type="button" class="button secondary" :disabled="!online || !canEdit" @click="openSheet('itinerary')"><i data-lucide="plus"></i> Tambah kegiatan</button></div>
+              <div class="timeline"><template x-for="item in dayItems" :key="item.id"><div class="timeline-row"><div class="time-column"><strong x-text="item.start_time"></strong><span x-text="item.end_time"></span></div><div class="timeline-dot"></div><div class="activity-card"><div class="activity-head"><span class="status" :class="item.status" x-show="item.status !== 'planned'" x-text="statusLabel(item.status)"></span><div class="activity-tools"><button type="button" class="icon-button more" :disabled="!online || !canEdit" :aria-label="`Edit ${item.title}`" @click="openSheet('itinerary',item)"><i data-lucide="pencil"></i></button><button type="button" class="icon-button more delete-activity" :disabled="deletingEntryId === item.id || !online || !canEdit" :aria-label="`Hapus ${item.title}`" @click="deleteItinerary(item)"><span x-show="deletingEntryId !== item.id"><i data-lucide="trash-2"></i></span><span class="spinner" x-show="deletingEntryId === item.id" aria-hidden="true"></span></button></div></div><h3 x-text="item.title"></h3><p class="activity-meta"><span class="cat-dot" :style="`background:${categoryColor(item.category)}`"></span><span x-text="categories[item.category] || 'Tanpa kategori'"></span><span class="activity-location" x-show="item.location_name"><i data-lucide="map-pin"></i><span x-text="item.location_name"></span></span></p><div class="activity-cost" x-show="Number(item.estimated_cost) > 0 || activityActual(item.id) > 0"><span x-show="Number(item.estimated_cost) > 0">Estimasi <strong x-text="money(item.estimated_cost)"></strong></span><span class="actual" x-show="activityActual(item.id) > 0">Aktual <strong x-text="money(activityActual(item.id))"></strong></span></div><div class="activity-actions"><button type="button" class="action-button" :class="item.status==='done' ? 'neutral' : 'success'" :disabled="!online || !canEdit" :aria-label="item.status==='done' ? 'Batalkan status selesai' : 'Tandai selesai'" @click="setStatus(item, item.status==='done' ? 'planned':'done')"><span x-show="item.status!=='done'"><i data-lucide="circle-check"></i></span><span x-show="item.status==='done'"><i data-lucide="rotate-ccw"></i></span><span x-text="item.status==='done' ? 'Batal':'Selesai'"></span></button><button type="button" class="action-button amber" :disabled="!online || !canEdit" @click="openSheet('expense',null,item.id)"><i data-lucide="receipt"></i><span>Biaya</span></button><a x-show="safeMaps(item.maps_url,item.location_name)" :href="safeMaps(item.maps_url,item.location_name)" target="_blank" rel="noopener noreferrer" class="action-button blue"><i data-lucide="external-link"></i><span>Maps</span></a></div></div></div></template></div>
             </section>
 
-            <section x-show="page === 'budget'"><div class="page-heading"><div><span class="eyebrow">CATAT SETIAP LANGKAH</span><h1>Budget<span class="period">.</span></h1><p class="subheading">Lebih tenang saat angka terasa jelas.</p></div><button type="button" class="button primary" @click="openSheet('expense')"><i data-lucide="plus"></i> Pengeluaran</button></div>
+            <section x-show="page === 'budget'"><div class="page-heading"><div><span class="eyebrow">CATAT SETIAP LANGKAH</span><h1>Budget<span class="period">.</span></h1><p class="subheading">Lebih tenang saat angka terasa jelas.</p></div><button type="button" class="button primary" :disabled="!online || !canEdit" @click="openSheet('expense')"><i data-lucide="plus"></i> Pengeluaran</button></div>
               <div class="budget-hero"><span>SISA BUDGET AKTUAL</span><strong x-text="money(summary.actualRemaining)"></strong><div class="progress light"><span :style="`width:${Math.min(summary.percent || 0,100)}%`"></span></div><div class="split"><span x-text="`Terpakai ${money(summary.actual)}`"></span><span x-text="`Dari ${money(summary.budget)}`"></span></div><p x-show="summary.percent === null">Budget belum ditetapkan.</p><p x-show="summary.percent > 100">Budget terlampaui <span x-text="`${Math.round(summary.percent)}%`"></span>.</p></div>
               <div class="stat-grid"><div class="panel stat"><span>Estimasi semua kegiatan</span><strong x-text="money(summary.estimated)"></strong></div><div class="panel stat"><span>Proyeksi sisa</span><strong x-text="money(summary.projectedRemaining)"></strong></div></div><p class="explain">Proyeksi = budget dikurangi pengeluaran aktual dan sisa estimasi kegiatan yang masih direncanakan.</p>
               <div class="section-heading"><div><span class="eyebrow">KE MANA PERGINYA?</span><h2>Per kategori</h2></div></div><div class="category-list"><template x-for="(category,index) in categories" :key="category"><div class="category-row"><div class="split"><strong><span class="cat-dot" :style="`background:${categoryColor(index)}`"></span><span x-text="category"></span></strong><span x-text="money(categoryTotal(index))"></span></div><div class="progress"><span :style="`width:${summary.actual ? categoryTotal(index)/summary.actual*100 : 0}%;background:${categoryColor(index)}`"></span></div></div></template></div>
               <div class="section-heading"><div><span class="eyebrow">JEJAK PENGELUARAN</span><h2>Transaksi</h2></div></div><div class="filters"><label>Hari <select x-model="expenseDay"><option value="">Semua hari</option><template x-for="day in expenseDates" :key="day"><option :value="day" x-text="dateLabel(day)"></option></template></select></label><label>Kategori <select x-model="expenseCategory"><option value="">Semua kategori</option><template x-for="(category,index) in categories" :key="category"><option :value="String(index)" x-text="category"></option></template></select></label></div>
               <p x-show="expenseDay || expenseCategory !== ''" class="muted small filter-label" x-text="`Filter aktif · ${filteredExpenses.length} transaksi · ${money(filteredExpenses.reduce((n,e)=>n+e.amount,0))} (ringkasan di atas tetap total trip)`"></p>
-              <div x-show="!filteredExpenses.length" class="empty compact"><p>Belum ada pengeluaran untuk pilihan ini.</p><button type="button" class="button secondary" @click="openSheet('expense')"><i data-lucide="plus"></i> Catat pengeluaran</button></div><template x-for="item in filteredExpenses" :key="item.id"><button type="button" class="transaction" @click="openSheet('expense',item)"><span><strong x-text="item.title"></strong><small x-text="`${dateLabel(item.expense_date)} · ${categories[item.category]}`"></small></span><strong x-text="money(item.amount)"></strong><i data-lucide="chevron-right" class="row-chevron"></i></button></template>
+              <div x-show="!filteredExpenses.length" class="empty compact"><p>Belum ada pengeluaran untuk pilihan ini.</p><button type="button" class="button secondary" :disabled="!online || !canEdit" @click="openSheet('expense')"><i data-lucide="plus"></i> Catat pengeluaran</button></div><template x-for="item in filteredExpenses" :key="item.id"><button type="button" class="transaction" @click="openSheet('expense',item)"><span><strong x-text="item.title"></strong><small x-text="`${dateLabel(item.expense_date)} · ${categories[item.category]}`"></small></span><strong x-text="money(item.amount)"></strong><i data-lucide="chevron-right" class="row-chevron"></i></button></template>
             </section>
 
             <section x-show="page === 'recap'" class="recap-page">
@@ -154,15 +196,174 @@
               <p x-show="demoMode" class="recap-demo-note">Data ini contoh demo. PDF akan berisi data yang sedang terlihat dalam demo.</p>
             </section>
 
-            <section x-show="page === 'checklist'"><div class="page-heading"><div><span class="eyebrow">SIAP BERANGKAT?</span><h1>Checklist<span class="period">.</span></h1><p class="subheading">Biar tak ada yang tertinggal.</p></div><button type="button" class="button primary" @click="openSheet('checklist')"><i data-lucide="plus"></i> Item</button></div><div class="panel checklist-progress"><span>PROGRES PERSIAPAN</span><div class="split"><strong x-text="`${checkedCount} dari ${checklists.length} selesai`"></strong><strong x-text="`${checklists.length ? Math.round(checkedCount/checklists.length*100) : 0}%`"></strong></div><div class="progress"><span :style="`width:${checklists.length ? checkedCount/checklists.length*100 : 0}%`"></span></div></div>
-              <div x-show="!checklists.length" class="empty"><i data-lucide="list-plus"></i><h2>Belum ada persiapan</h2><p>Mulai dari satu hal kecil yang perlu dibawa.</p><button type="button" class="button secondary" @click="openSheet('checklist')"><i data-lucide="plus"></i> Tambah item</button></div><template x-for="group in checklistGroups" :key="group"><div class="check-group"><div class="section-heading"><h2 x-text="group"></h2><span class="muted small" x-text="`${checklists.filter(i=>i.group_name===group && i.is_checked).length}/${checklists.filter(i=>i.group_name===group).length}`"></span></div><template x-for="item in checklists.filter(i=>i.group_name===group)" :key="item.id"><div class="check-row"><label class="check-label"><input type="checkbox" :checked="item.is_checked" @change="toggleCheck(item)"><span :class="item.is_checked ? 'crossed' : ''" x-text="item.title"></span></label><button type="button" class="icon-button" :aria-label="`Edit ${item.title}`" @click="openSheet('checklist',item)"><i data-lucide="pencil"></i></button></div></template></div></template>
+            <section x-show="page === 'checklist'"><div class="page-heading"><div><span class="eyebrow">SIAP BERANGKAT?</span><h1>Checklist<span class="period">.</span></h1><p class="subheading">Biar tak ada yang tertinggal.</p></div><button type="button" class="button primary" :disabled="!online || !canEdit" @click="openSheet('checklist')"><i data-lucide="plus"></i> Item</button></div><div class="panel checklist-progress"><span>PROGRES PERSIAPAN</span><div class="split"><strong x-text="`${checkedCount} dari ${checklists.length} selesai`"></strong><strong x-text="`${checklists.length ? Math.round(checkedCount/checklists.length*100) : 0}%`"></strong></div><div class="progress"><span :style="`width:${checklists.length ? checkedCount/checklists.length*100 : 0}%`"></span></div></div>
+              <div x-show="!checklists.length" class="empty"><i data-lucide="list-plus"></i><h2>Belum ada persiapan</h2><p>Mulai dari satu hal kecil yang perlu dibawa.</p><button type="button" class="button secondary" :disabled="!online || !canEdit" @click="openSheet('checklist')"><i data-lucide="plus"></i> Tambah item</button></div><template x-for="group in checklistGroups" :key="group"><div class="check-group"><div class="section-heading"><h2 x-text="group"></h2><span class="muted small" x-text="`${checklists.filter(i=>i.group_name===group && i.is_checked).length}/${checklists.filter(i=>i.group_name===group).length}`"></span></div><template x-for="item in checklists.filter(i=>i.group_name===group)" :key="item.id"><div class="check-row"><label class="check-label"><input type="checkbox" :checked="item.is_checked" :disabled="!online || !canEdit" @change="toggleCheck(item)"><span :class="item.is_checked ? 'crossed' : ''" x-text="item.title"></span></label><button type="button" class="icon-button" :disabled="!online || !canEdit" :aria-label="`Edit ${item.title}`" @click="openSheet('checklist',item)"><i data-lucide="pencil"></i></button></div></template></div></template>
+            </section>
+
+            <section x-show="page === 'settings'" class="settings-page">
+              <div class="page-heading">
+                <div><span class="eyebrow">KELOLA PERJALANAN</span><h1>Pengaturan<span class="period">.</span></h1><p class="subheading">Detail trip, anggota, undangan, dan kategori.</p></div>
+                <span class="role-badge" x-text="isOwner ? 'Owner' : 'Anggota'"></span>
+              </div>
+
+              <article class="panel settings-card">
+                <div class="settings-card-head">
+                  <span class="settings-icon"><i data-lucide="compass"></i></span>
+                  <div><h2>Informasi &amp; budget</h2><p x-text="isOwner ? 'Perubahan tanggal tetap menjaga seluruh kegiatan yang sudah dibuat.' : 'Hanya owner yang dapat mengubah detail perjalanan dan budget.'"></p></div>
+                </div>
+                <form @submit.prevent="saveTripSettings()" class="field-stack">
+                  <label>Nama perjalanan <input x-model="settingsForm.name" :disabled="!isOwner || !canEdit || settingsSaving" required maxlength="120"></label>
+                  <label>Destinasi <input x-model="settingsForm.destination" :disabled="!isOwner || !canEdit || settingsSaving" required maxlength="120"></label>
+                  <div class="field-pair">
+                    <label>Tanggal mulai <input type="date" x-model="settingsForm.start_date" :disabled="!isOwner || !canEdit || settingsSaving" required></label>
+                    <label>Tanggal selesai <input type="date" x-model="settingsForm.end_date" :disabled="!isOwner || !canEdit || settingsSaving" required></label>
+                  </div>
+                  <div class="field-pair">
+                    <label>Zona waktu
+                      <select x-model="settingsForm.timezone" :disabled="!isOwner || !canEdit || settingsSaving">
+                        <template x-for="tz in timezoneOptions" :key="tz.value"><option :value="tz.value" x-text="tz.label"></option></template>
+                      </select>
+                    </label>
+                    <label>Total budget (Rp) <input type="text" inputmode="numeric" autocomplete="off" :value="displayCurrencyInput(settingsForm.budget_total)" @input="updateSettingsCurrency($event)" :disabled="!isOwner || !canEdit || settingsSaving" required placeholder="Rp 0"></label>
+                  </div>
+                  <div x-show="settingsError" role="alert" class="notice error"><span x-text="settingsError"></span></div>
+                  <div x-show="isOwner" class="settings-actions">
+                    <button type="submit" class="button primary" :disabled="settingsSaving || !online || !canEdit || !settingsDirty">
+                      <span class="btn-icon" x-show="!settingsSaving"><i data-lucide="save"></i></span>
+                      <span class="spinner" x-show="settingsSaving" aria-hidden="true"></span>
+                      <span x-text="settingsSaving ? 'Menyimpan…' : 'Simpan pengaturan'"></span>
+                    </button>
+                  </div>
+                </form>
+              </article>
+
+              <article class="panel settings-card">
+                <div class="settings-card-head">
+                  <span class="settings-icon"><i data-lucide="users"></i></span>
+                  <div><h2>Anggota &amp; kolaborasi</h2><p x-text="`${members.length} anggota terhubung ke perjalanan ini.`"></p></div>
+                </div>
+                <div class="member-list">
+                  <template x-for="member in members" :key="member.user_id">
+                    <div class="member-row">
+                      <div class="member-info">
+                        <strong x-text="member.display_name"></strong>
+                        <small x-text="member.role === 'owner' ? (member.user_id === user?.id || demoMode ? 'Owner · Anda' : 'Owner') : (member.user_id === user?.id ? 'Anggota · Anda' : 'Anggota')"></small>
+                      </div>
+                      <button x-show="isOwner && member.role !== 'owner' && !demoMode" type="button" class="button danger small-button" :disabled="memberBusyId === member.user_id || !online" @click="removeMember(member)">
+                        <span class="spinner" x-show="memberBusyId === member.user_id" aria-hidden="true"></span>
+                        <span x-show="memberBusyId !== member.user_id"><i data-lucide="trash-2"></i></span>
+                        <span>Cabut</span>
+                      </button>
+                    </div>
+                  </template>
+                </div>
+
+                <div x-show="!isOwner && !demoMode" class="settings-subblock">
+                  <button type="button" class="button danger" :disabled="leavingBusy || !online" @click="leaveTrip()">
+                    <span class="spinner" x-show="leavingBusy" aria-hidden="true"></span>
+                    <span class="btn-icon" x-show="!leavingBusy"><i data-lucide="log-out"></i></span>
+                    <span x-text="leavingBusy ? 'Keluar…' : 'Keluar dari perjalanan'"></span>
+                  </button>
+                </div>
+
+                <div x-show="isOwner" class="settings-subblock">
+                  <div class="settings-subhead">
+                    <div><h3>Tautan undangan</h3><p>Berlaku 48 jam dan hanya untuk satu kali bergabung.</p></div>
+                    <button x-show="!demoMode" type="button" class="button secondary" :disabled="inviteCreating || !online || !canEdit" @click="createInvite()">
+                      <span class="spinner" x-show="inviteCreating" aria-hidden="true"></span>
+                      <span class="btn-icon" x-show="!inviteCreating"><i data-lucide="link-2"></i></span>
+                      <span x-text="inviteCreating ? 'Membuat…' : 'Buat link'"></span>
+                    </button>
+                  </div>
+                  <p x-show="demoMode" class="muted small">Undangan multi-akun dan sinkronisasi antarperangkat aktif setelah terhubung ke Supabase.</p>
+                  <div x-show="invitesError" role="alert" class="notice error"><span x-text="invitesError"></span></div>
+                  <div x-show="latestInvite" class="invite-created">
+                    <span class="eyebrow">TAUTAN BARU (TAMPIL SEKALI)</span>
+                    <input type="text" readonly :value="latestInvite?.url || ''" aria-label="Tautan undangan perjalanan" @click="$event.target.select()">
+                    <div class="invite-created-actions">
+                      <button type="button" class="button primary" @click="copyInviteLink()"><i data-lucide="copy"></i> Salin link</button>
+                      <button x-show="typeof navigator.share === 'function'" type="button" class="button secondary" @click="shareInviteLink()"><i data-lucide="share-2"></i> Bagikan</button>
+                    </div>
+                  </div>
+                  <div x-show="!demoMode && invites.length" class="invite-list">
+                    <template x-for="invite in invites" :key="invite.id">
+                      <div class="invite-row">
+                        <div>
+                          <strong x-text="inviteStatus(invite)"></strong>
+                          <small x-text="`Berlaku s/d ${new Intl.DateTimeFormat('id-ID', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(invite.expires_at))}`"></small>
+                        </div>
+                        <button x-show="inviteStatus(invite) === 'Aktif'" type="button" class="text-button danger-text" :disabled="revokingInviteId === invite.id || !online" @click="revokeInvite(invite)">Batalkan</button>
+                      </div>
+                    </template>
+                  </div>
+                </div>
+              </article>
+
+              <article class="panel settings-card">
+                <div class="settings-card-head">
+                  <span class="settings-icon"><i data-lucide="tag"></i></span>
+                  <div><h2>Kategori pengeluaran</h2><p x-text="isOwner ? 'Kategori yang sudah dipakai kegiatan atau biaya tidak bisa langsung dihapus.' : 'Daftar kategori untuk kegiatan dan pengeluaran trip ini.'"></p></div>
+                </div>
+                <div class="settings-category-list">
+                  <template x-for="(row, index) in categoryRows" :key="row.id">
+                    <div class="settings-category-row">
+                      <div class="settings-category-info">
+                        <span class="cat-dot" :style="`background:${categoryColor(index)}`"></span>
+                        <div>
+                          <strong x-text="row.name"></strong>
+                          <small x-text="categoryUsageCount(index) ? `Dipakai ${categoryUsageCount(index)} item` : 'Belum dipakai'"></small>
+                        </div>
+                      </div>
+                      <div x-show="isOwner && canEdit" class="settings-category-actions">
+                        <button type="button" class="icon-button" :disabled="categoryBusy || !online" :aria-label="`Edit kategori ${row.name}`" @click="openSheet('category', { ...row, index })"><i data-lucide="pencil"></i></button>
+                        <button type="button" class="icon-button danger-icon" :disabled="categoryBusy || !online" :aria-label="`Hapus kategori ${row.name}`" @click="deleteCategory(row, index)"><i data-lucide="trash-2"></i></button>
+                      </div>
+                    </div>
+                  </template>
+                </div>
+                <div x-show="categoryError" role="alert" class="notice error"><span x-text="categoryError"></span></div>
+                <form x-show="isOwner && canEdit" @submit.prevent="addCategory()" class="category-add-form">
+                  <input x-model="newCategoryName" :disabled="categoryBusy || !online" maxlength="80" placeholder="Tambah kategori baru…" aria-label="Nama kategori baru">
+                  <button type="submit" class="button secondary" :disabled="categoryBusy || !online || !newCategoryName.trim()"><i data-lucide="plus"></i> Tambah</button>
+                </form>
+              </article>
+
+              <article x-show="isOwner" class="panel settings-card danger-zone">
+                <div class="settings-card-head">
+                  <span class="settings-icon danger-icon-box"><i data-lucide="archive"></i></span>
+                  <div><h2>Arsip &amp; penghapusan</h2><p>Arsip mengunci seluruh perubahan. Penghapusan bersifat permanen.</p></div>
+                </div>
+                <div class="danger-row">
+                  <div>
+                    <strong x-text="trip.archived_at ? 'Pulihkan perjalanan' : 'Arsipkan perjalanan'"></strong>
+                    <p x-text="trip.archived_at ? 'Aktifkan kembali agar semua anggota dapat menambah dan mengubah data.' : 'Trip tetap bisa dibaca, tetapi seluruh itinerary, biaya, dan checklist terkunci.'"></p>
+                  </div>
+                  <button type="button" class="button secondary" :disabled="archiveBusy || !online" @click="toggleArchive()">
+                    <span class="spinner" x-show="archiveBusy" aria-hidden="true"></span>
+                    <span class="btn-icon" x-show="!archiveBusy && !trip.archived_at"><i data-lucide="archive"></i></span>
+                    <span class="btn-icon" x-show="!archiveBusy && !!trip.archived_at"><i data-lucide="archive-restore"></i></span>
+                    <span x-text="archiveBusy ? 'Memproses…' : trip.archived_at ? 'Pulihkan' : 'Arsipkan'"></span>
+                  </button>
+                </div>
+                <div class="danger-row">
+                  <div>
+                    <strong>Hapus perjalanan</strong>
+                    <p>Menghapus perjalanan ini beserta seluruh itinerary, pengeluaran, checklist, undangan, dan anggota.</p>
+                  </div>
+                  <button type="button" class="button danger" :disabled="deletingId === trip.id || !online" @click="deleteTrip(trip)">
+                    <span class="spinner" x-show="deletingId === trip.id" aria-hidden="true"></span>
+                    <span class="btn-icon" x-show="deletingId !== trip.id"><i data-lucide="trash-2"></i></span>
+                    <span x-text="deletingId === trip.id ? 'Menghapus…' : 'Hapus trip'"></span>
+                  </button>
+                </div>
+              </article>
             </section>
           </div></template>
         </div>
       </template>
     </main>
 
-    <nav x-show="trip && !['trips','auth'].includes(page)" class="bottom-nav" aria-label="Navigasi perjalanan"><div class="nav-inner"><template x-for="entry in navEntries" :key="entry.page"><a :href="trip ? `#/trips/${trip.id}/${entry.page}` : '#/trips'" :aria-current="page === entry.page ? 'page' : null" :class="page === entry.page ? 'active' : ''"><i :data-lucide="entry.icon"></i><span x-text="entry.label"></span></a></template></div></nav>
+    <nav x-show="trip && !['trips','auth','invite'].includes(page)" class="bottom-nav" aria-label="Navigasi perjalanan"><div class="nav-inner"><template x-for="entry in navEntries" :key="entry.page"><a :href="trip ? `#/trips/${trip.id}/${entry.page}` : '#/trips'" :aria-current="page === entry.page ? 'page' : null" :class="page === entry.page ? 'active' : ''"><i :data-lucide="entry.icon"></i><span x-text="entry.label"></span></a></template></div></nav>
     <div class="toast" role="status" aria-live="polite" x-show="toast" x-transition x-text="toast"></div>
 
     <div x-show="sheet" class="modal-backdrop" @click.self="closeSheet()" x-transition.opacity>
@@ -175,6 +376,7 @@
             <template x-if="sheet === 'itinerary'"><div class="field-stack"><label>Judul kegiatan <input x-model="form.title" required maxlength="120" placeholder="Mau ke mana?"></label><label>Tanggal <input type="date" x-model="form.activity_date" :min="trip?.start_date" :max="trip?.end_date" required></label><div class="field-pair"><label>Mulai <input type="time" x-model="form.start_time" required></label><label>Selesai <input type="time" x-model="form.end_time" required></label></div><label>Kategori <select x-model.number="form.category"><template x-for="(category,index) in categories" :key="category"><option :value="index" x-text="category"></option></template></select></label><label>Estimasi biaya (Rp) <input type="text" inputmode="numeric" autocomplete="off" :value="displayCurrencyInput(form.estimated_cost)" @input="updateCurrency($event, 'estimated_cost')" required placeholder="Rp 0"></label><label>Lokasi <input x-model="form.location_name" maxlength="120" placeholder="Opsional"></label><label>Link Maps (HTTPS) <input type="url" x-model="form.maps_url" placeholder="https://…"></label><label>Catatan <textarea x-model="form.notes" maxlength="2000" rows="2" placeholder="Opsional"></textarea></label><label x-show="form.id">Status <select x-model="form.status"><option value="planned">Direncanakan</option><option value="done">Selesai</option><option value="skipped">Dilewati</option></select></label></div></template>
             <template x-if="sheet === 'expense'"><div class="field-stack"><label>Nama pengeluaran <input x-model="form.title" required maxlength="120" placeholder="Misalnya: Makan siang"></label><label>Nominal (Rp) <input type="text" inputmode="numeric" autocomplete="off" :value="displayCurrencyInput(form.amount)" @input="updateCurrency($event, 'amount')" required placeholder="Rp 0"></label><label>Tanggal <input type="date" x-model="form.expense_date" required></label><label>Kategori <select x-model.number="form.category"><template x-for="(category,index) in categories" :key="category"><option :value="index" x-text="category"></option></template></select></label><label>Kegiatan terkait (opsional) <select x-model="form.itinerary_id"><option value="">Tanpa kegiatan</option><template x-for="item in itineraries" :key="item.id"><option :value="item.id" x-text="`${dateLabel(item.activity_date,{day:'numeric',month:'short'})} · ${item.title}`"></option></template></select></label><label>Catatan <textarea x-model="form.notes" maxlength="2000" rows="2" placeholder="Opsional"></textarea></label></div></template>
             <template x-if="sheet === 'checklist'"><div class="field-stack"><label>Yang perlu disiapkan <input x-model="form.title" required maxlength="120" placeholder="Misalnya: Bawa charger"></label><label>Kelompok <select x-model="form.group_name"><option>Barang bawaan</option><option>Persiapan</option><option>Lainnya</option></select></label></div></template>
+            <template x-if="sheet === 'category'"><div class="field-stack"><label>Nama kategori <input x-model="form.name" required maxlength="80" placeholder="Misalnya: Akomodasi"></label></div></template>
             <div x-show="formError" class="notice error" role="alert" x-text="formError"></div>
           </form>
         </div>
