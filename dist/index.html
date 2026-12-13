@@ -6,8 +6,8 @@
   <meta name="theme-color" content="#F8F7F4">
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <title>Our Trip — Rencanakan perjalanan bersama</title>
-  <script type="module" crossorigin src="/assets/index-DvS0KFS5.js"></script>
-  <link rel="stylesheet" crossorigin href="/assets/index-CgHOWgMh.css">
+  <script type="module" crossorigin src="/assets/index-B3pUhoRx.js"></script>
+  <link rel="stylesheet" crossorigin href="/assets/index-BELId4LV.css">
 </head>
 <body>
   <div x-data="app()" x-init="init()" @hashchange.window="navigate()" @online.window="online = true" @offline.window="online = false" @keydown.escape.window="closeSheet()" class="app-shell" x-cloak>
@@ -28,11 +28,55 @@
       <div x-show="error && !loading" class="notice error" role="alert"><p x-text="error"></p><button type="button" class="button secondary" @click="reload()"><i data-lucide="refresh-cw"></i> Coba lagi</button></div>
       <template x-if="!loading && !error">
         <div>
-          <section x-show="page === 'auth'" class="narrow-page intro-page">
-            <span class="eyebrow">SELAMAT DATANG</span><h1>Perjalanan terbaik<br>dimulai bersama.</h1>
-            <p class="lead">Satu tempat untuk merencanakan hari, mencatat biaya, dan menyiapkan segala hal kecil.</p>
-            <div x-show="demoMode" class="panel auth-card"><h2>Jelajahi demo</h2><p>Masuk ke contoh perjalanan Jogja. Semua perubahan hanya tersimpan selama halaman terbuka.</p><button type="button" class="button primary full" @click="go('#/trips')">Buka perjalanan contoh <i data-lucide="arrow-up-right"></i></button></div>
-            <div x-show="!demoMode" class="panel auth-card"><h2 x-text="authMode === 'login' ? 'Masuk ke akun' : authMode === 'register' ? 'Buat akun' : authMode === 'new-password' ? 'Buat kata sandi baru' : 'Atur ulang sandi'"></h2><form @submit.prevent="submitAuth()" class="field-stack"><label x-show="authMode !== 'new-password'">Email <input type="email" x-model="authEmail" autocomplete="email" :required="authMode !== 'new-password'"></label><label x-show="authMode !== 'reset'">Kata sandi <input type="password" x-model="authPassword" :required="authMode !== 'reset'" minlength="6" :autocomplete="['register','new-password'].includes(authMode) ? 'new-password' : 'current-password'"></label><div x-show="authError" role="alert" class="notice error" x-text="authError"></div><button type="submit" class="button primary full" :disabled="authBusy"><span class="btn-icon" x-show="!authBusy && authMode === 'login'"><i data-lucide="log-in"></i></span><span class="btn-icon" x-show="!authBusy && authMode === 'register'"><i data-lucide="user-plus"></i></span><span class="btn-icon" x-show="!authBusy && authMode === 'reset'"><i data-lucide="mail"></i></span><span class="btn-icon" x-show="!authBusy && authMode === 'new-password'"><i data-lucide="key-round"></i></span><span class="spinner" x-show="authBusy" aria-hidden="true"></span><span x-text="authBusy ? 'Memproses…' : authMode === 'login' ? 'Masuk' : authMode === 'register' ? 'Daftar' : authMode === 'new-password' ? 'Simpan kata sandi' : 'Kirim tautan reset'"></span></button></form><div x-show="authMode !== 'new-password'" class="auth-links"><button type="button" class="text-button" @click="authMode = authMode === 'register' ? 'login' : 'register'"><span x-show="authMode === 'register'"><i data-lucide="log-in"></i></span><span x-show="authMode !== 'register'"><i data-lucide="user-plus"></i></span><span x-text="authMode === 'register' ? 'Sudah punya akun? Masuk' : 'Buat akun'"></span></button><button type="button" class="text-button" @click="authMode = authMode === 'reset' ? 'login' : 'reset'"><span x-show="authMode === 'reset'"><i data-lucide="log-in"></i></span><span x-show="authMode !== 'reset'"><i data-lucide="key-round"></i></span><span x-text="authMode === 'reset' ? 'Kembali masuk' : 'Lupa sandi?'"></span></button></div></div>
+          <section x-show="page === 'auth'" class="auth-page">
+            <aside class="auth-aside">
+              <span class="auth-aside-eyebrow">OUR TRIP</span>
+              <h1>Setiap perjalanan dimulai dari sini.</h1>
+              <p>Rencanakan hari, catat biaya, dan siapkan semuanya dalam satu tempat.</p>
+              <div class="auth-chips"><span><i data-lucide="map-pin"></i> Yogyakarta</span><span><i data-lucide="calendar-days"></i> 25–27 Des</span><span><i data-lucide="wallet"></i> Rp3.000.000</span></div>
+              <div class="auth-aside-pattern" aria-hidden="true"><span></span><span></span><span></span></div>
+            </aside>
+            <div class="auth-panel">
+              <div x-show="demoMode" class="auth-demo">
+                <span class="auth-badge"><i data-lucide="compass"></i></span>
+                <span class="eyebrow">MODE DEMO</span>
+                <h2>Jelajahi contoh perjalanan</h2>
+                <p>Masuk ke trip Jogja dan coba semua fitur. Perubahan hanya tersimpan selama halaman terbuka.</p>
+                <button type="button" class="button primary full" @click="go('#/trips')"><i data-lucide="arrow-up-right"></i> Buka perjalanan contoh</button>
+              </div>
+              <div x-show="!demoMode" class="auth-form-wrap">
+                <div class="auth-head">
+                  <span class="auth-badge"><i data-lucide="compass"></i></span>
+                  <span class="eyebrow">AKUN OUR TRIP</span>
+                  <h2 x-text="authHeading"></h2>
+                  <p x-text="authSubheading"></p>
+                </div>
+                <div class="auth-tabs" x-show="['login', 'register'].includes(authMode)" role="tablist" aria-label="Pilih mode akun">
+                  <button type="button" role="tab" :aria-selected="authMode === 'login'" :class="authMode === 'login' ? 'active' : ''" @click="setAuthMode('login')"><i data-lucide="log-in"></i> Masuk</button>
+                  <button type="button" role="tab" :aria-selected="authMode === 'register'" :class="authMode === 'register' ? 'active' : ''" @click="setAuthMode('register')"><i data-lucide="user-plus"></i> Daftar</button>
+                </div>
+                <form @submit.prevent="submitAuth()" class="field-stack auth-form">
+                  <label x-show="authMode !== 'new-password'">Email
+                    <span class="input-wrap"><i data-lucide="mail"></i><input type="email" x-model="authEmail" autocomplete="email" :required="authMode !== 'new-password'" placeholder="nama@email.com"></span>
+                  </label>
+                  <label x-show="authMode !== 'reset'">Kata sandi
+                    <span class="input-wrap"><i data-lucide="lock-keyhole"></i><input :type="authShowPassword ? 'text' : 'password'" x-model="authPassword" :required="authMode !== 'reset'" minlength="6" :autocomplete="['register', 'new-password'].includes(authMode) ? 'new-password' : 'current-password'" placeholder="Minimal 6 karakter"><button type="button" class="input-toggle" @click="authShowPassword = !authShowPassword" :aria-label="authShowPassword ? 'Sembunyikan kata sandi' : 'Tampilkan kata sandi'" :aria-pressed="authShowPassword"><span x-show="!authShowPassword"><i data-lucide="eye"></i></span><span x-show="authShowPassword"><i data-lucide="eye-off"></i></span></button></span>
+                  </label>
+                  <label x-show="['register', 'new-password'].includes(authMode)">Konfirmasi kata sandi
+                    <span class="input-wrap"><i data-lucide="lock-keyhole"></i><input :type="authShowPassword ? 'text' : 'password'" x-model="authConfirm" :required="['register', 'new-password'].includes(authMode)" minlength="6" autocomplete="new-password" placeholder="Ulangi kata sandi"></span>
+                  </label>
+                  <div x-show="authError" role="alert" class="notice error auth-notice"><i data-lucide="circle-alert"></i><span x-text="authError"></span></div>
+                  <div x-show="authNotice" role="status" class="notice success auth-notice"><i data-lucide="mail-check"></i><span x-text="authNotice"></span></div>
+                  <button type="submit" class="button primary full auth-submit" :disabled="authBusy"><span class="btn-icon" x-show="!authBusy && authMode === 'login'"><i data-lucide="log-in"></i></span><span class="btn-icon" x-show="!authBusy && authMode === 'register'"><i data-lucide="user-plus"></i></span><span class="btn-icon" x-show="!authBusy && authMode === 'reset'"><i data-lucide="mail"></i></span><span class="btn-icon" x-show="!authBusy && authMode === 'new-password'"><i data-lucide="key-round"></i></span><span class="spinner" x-show="authBusy" aria-hidden="true"></span><span x-text="authBusy ? 'Memproses…' : authMode === 'login' ? 'Masuk' : authMode === 'register' ? 'Daftar' : authMode === 'new-password' ? 'Simpan kata sandi' : 'Kirim tautan reset'"></span></button>
+                </form>
+                <div class="auth-links" x-show="authMode !== 'new-password'">
+                  <button x-show="authMode === 'login'" type="button" class="text-button" @click="setAuthMode('reset')"><i data-lucide="key-round"></i> Lupa sandi?</button>
+                  <button x-show="authMode === 'register'" type="button" class="text-button" @click="setAuthMode('login')"><i data-lucide="log-in"></i> Sudah punya akun? Masuk</button>
+                  <button x-show="authMode === 'reset'" type="button" class="text-button" @click="setAuthMode('login')"><i data-lucide="arrow-left"></i> Kembali masuk</button>
+                </div>
+                <p class="auth-note"><i data-lucide="shield-check"></i> <span x-text="authNote"></span></p>
+              </div>
+            </div>
           </section>
 
           <section x-show="page === 'trips'" class="page">
@@ -54,12 +98,18 @@
               <button type="button" class="button primary full quick-action" @click="openSheet('expense')"><i data-lucide="plus"></i> Catat pengeluaran</button>
             </section>
 
-            <section x-show="page === 'itinerary'"><div class="page-heading"><div><span class="eyebrow">LANGKAH DEMI LANGKAH</span><h1>Itinerary<span class="period">.</span></h1><p class="subheading">Setiap momen ada tempatnya.</p></div><button type="button" class="button primary" @click="openSheet('itinerary')"><i data-lucide="plus"></i> Kegiatan</button></div>
-              <div class="date-strip" aria-label="Pilih tanggal"><template x-for="day in days" :key="day"><button type="button" class="date-pill" :class="selectedDay === day ? 'active' : ''" @click="selectedDay = day"><span><i data-lucide="calendar"></i><span x-text="dateLabel(day,{weekday:'short'})"></span></span><strong x-text="dateLabel(day,{day:'numeric',month:'short'})"></strong></button></template></div>
-              <div class="section-heading day-heading"><div><span class="eyebrow">RENCANA HARI INI</span><h2 x-text="dateLabel(selectedDay,{weekday:'long',day:'numeric',month:'long'})"></h2></div><span class="muted small" x-text="`${dayItems.filter(item=>item.status==='done').length}/${dayItems.length} selesai`"></span></div>
+            <section x-show="page === 'itinerary'" class="itinerary-page">
+              <div class="page-heading"><div><span class="eyebrow">LANGKAH DEMI LANGKAH</span><h1>Itinerary<span class="period">.</span></h1><p class="subheading">Setiap momen ada tempatnya.</p></div><button type="button" class="button primary" aria-label="Tambah kegiatan" @click="openSheet('itinerary')"><i data-lucide="plus"></i> Tambah</button></div>
+              <div class="day-nav" x-ref="dayNav">
+                <div class="date-strip" aria-label="Pilih tanggal"><template x-for="day in days" :key="day"><button type="button" class="date-pill" :class="selectedDay === day ? 'active' : ''" :aria-pressed="selectedDay === day" @click="selectDay(day)"><span class="date-weekday"><i data-lucide="calendar"></i><span x-text="dateLabel(day,{weekday:'short'})"></span></span><strong x-text="dateLabel(day,{day:'numeric',month:'short'})"></strong><small x-text="dayCount(day) ? `${dayCount(day)} agenda` : 'Kosong'"></small></button></template></div>
+              </div>
+              <div class="day-overview" x-ref="dayOverview">
+                <div class="day-overview-top"><div><span class="eyebrow">RENCANA HARI INI</span><h2 x-text="dateLabel(selectedDay,{weekday:'long',day:'numeric',month:'long'})"></h2></div><div class="day-complete"><strong x-text="`${dayDone(selectedDay)}/${dayItems.length}`"></strong><span>selesai</span></div></div>
+                <div class="day-metrics"><span><span>Estimasi</span><strong x-text="money(dayEstimate(selectedDay))"></strong></span><span><span>Aktual</span><strong x-text="money(dayActual(selectedDay))"></strong></span></div>
+                <div class="progress day-progress"><span :style="`width:${dayItems.length ? dayDone(selectedDay)/dayItems.length*100 : 0}%`"></span></div>
+              </div>
               <div x-show="!dayItems.length" class="empty"><i data-lucide="calendar-plus"></i><h2>Hari ini masih kosong</h2><p>Isi dengan tempat atau aktivitas yang ingin dikunjungi.</p><button type="button" class="button secondary" @click="openSheet('itinerary')"><i data-lucide="plus"></i> Tambah kegiatan</button></div>
-              <div class="timeline"><template x-for="item in dayItems" :key="item.id"><div class="timeline-row"><div class="time-column"><strong x-text="item.start_time"></strong><span x-text="item.end_time"></span></div><div class="timeline-dot"></div><div class="activity-card"><div class="activity-head"><span class="status" :class="item.status" x-text="statusLabel(item.status)"></span><button type="button" class="icon-button more" :aria-label="`Edit ${item.title}`" @click="openSheet('itinerary',item)"><i data-lucide="pencil"></i></button></div><h3 x-text="item.title"></h3><p class="muted small" x-text="categories[item.category] || 'Tanpa kategori'"></p><div x-show="item.estimated_cost || activityActual(item.id)" class="activity-cost"><span x-text="`Estimasi ${money(item.estimated_cost)}`"></span><span x-text="`Aktual ${money(activityActual(item.id))}`"></span></div><div class="activity-actions"><button type="button" class="action-button" :class="item.status==='done' ? 'neutral' : 'success'" @click="setStatus(item, item.status==='done' ? 'planned':'done')"><span x-show="item.status!=='done'"><i data-lucide="circle-check"></i></span><span x-show="item.status==='done'"><i data-lucide="rotate-ccw"></i></span><span x-text="item.status==='done' ? 'Batalkan selesai':'Tandai selesai'"></span></button><button type="button" class="action-button amber" @click="openSheet('expense',null,item.id)"><i data-lucide="receipt"></i> Biaya</button><a x-show="safeMaps(item.maps_url,item.location_name)" :href="safeMaps(item.maps_url,item.location_name)" target="_blank" rel="noopener noreferrer" class="action-button blue"><i data-lucide="external-link"></i> Maps</a></div></div></div></template></div>
-              <div class="day-summary"><span>Ringkasan hari <strong x-text="dateLabel(selectedDay,{day:'numeric',month:'long'})"></strong></span><div><span x-text="`Estimasi ${money(dayItems.reduce((n,i)=>n+i.estimated_cost,0))}`"></span><span x-text="`Aktual ${money(expenses.filter(e=>e.expense_date===selectedDay).reduce((n,e)=>n+e.amount,0))}`"></span></div></div>
+              <div class="timeline"><template x-for="item in dayItems" :key="item.id"><div class="timeline-row"><div class="time-column"><strong x-text="item.start_time"></strong><span x-text="item.end_time"></span></div><div class="timeline-dot"></div><div class="activity-card"><div class="activity-head"><span class="status" :class="item.status" x-show="item.status !== 'planned'" x-text="statusLabel(item.status)"></span><button type="button" class="icon-button more" :aria-label="`Edit ${item.title}`" @click="openSheet('itinerary',item)"><i data-lucide="pencil"></i></button></div><h3 x-text="item.title"></h3><p class="activity-meta"><span class="cat-dot" :style="`background:${categoryColor(item.category)}`"></span><span x-text="categories[item.category] || 'Tanpa kategori'"></span><span class="activity-location" x-show="item.location_name"><i data-lucide="map-pin"></i><span x-text="item.location_name"></span></span></p><div class="activity-cost" x-show="Number(item.estimated_cost) > 0 || activityActual(item.id) > 0"><span x-show="Number(item.estimated_cost) > 0">Estimasi <strong x-text="money(item.estimated_cost)"></strong></span><span class="actual" x-show="activityActual(item.id) > 0">Aktual <strong x-text="money(activityActual(item.id))"></strong></span></div><div class="activity-actions"><button type="button" class="action-button" :class="item.status==='done' ? 'neutral' : 'success'" :aria-label="item.status==='done' ? 'Batalkan status selesai' : 'Tandai selesai'" @click="setStatus(item, item.status==='done' ? 'planned':'done')"><span x-show="item.status!=='done'"><i data-lucide="circle-check"></i></span><span x-show="item.status==='done'"><i data-lucide="rotate-ccw"></i></span><span x-text="item.status==='done' ? 'Batal':'Selesai'"></span></button><button type="button" class="action-button amber" @click="openSheet('expense',null,item.id)"><i data-lucide="receipt"></i><span>Biaya</span></button><a x-show="safeMaps(item.maps_url,item.location_name)" :href="safeMaps(item.maps_url,item.location_name)" target="_blank" rel="noopener noreferrer" class="action-button blue"><i data-lucide="external-link"></i><span>Maps</span></a></div></div></div></template></div>
             </section>
 
             <section x-show="page === 'budget'"><div class="page-heading"><div><span class="eyebrow">CATAT SETIAP LANGKAH</span><h1>Budget<span class="period">.</span></h1><p class="subheading">Lebih tenang saat angka terasa jelas.</p></div><button type="button" class="button primary" @click="openSheet('expense')"><i data-lucide="plus"></i> Pengeluaran</button></div>

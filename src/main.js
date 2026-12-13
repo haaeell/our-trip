@@ -1,5 +1,5 @@
 import Alpine from 'alpinejs'
-import { createIcons, ArrowRight, ArrowUpRight, Calendar, CalendarDays, CalendarPlus, Check, ChevronLeft, ChevronRight, CircleCheck, CircleHelp, Compass, EllipsisVertical, ExternalLink, House, KeyRound, ListChecks, ListPlus, LogIn, LogOut, Mail, Map, MapPin, Navigation, Pencil, Plus, Receipt, RefreshCw, RotateCcw, Save, Trash2, UserPlus, Wallet, X } from 'lucide'
+import { createIcons, ArrowRight, ArrowUpRight, ArrowLeft, Calendar, CalendarDays, CalendarPlus, Check, ChevronLeft, ChevronRight, CircleAlert, CircleCheck, CircleHelp, Compass, EllipsisVertical, ExternalLink, Eye, EyeOff, House, KeyRound, ListChecks, ListPlus, LockKeyhole, LogIn, LogOut, Mail, MailCheck, Map, MapPin, Navigation, Pencil, Plus, Receipt, RefreshCw, RotateCcw, Save, ShieldCheck, Trash2, UserPlus, Wallet, X } from 'lucide'
 import '@fontsource/plus-jakarta-sans/400.css'
 import '@fontsource/plus-jakarta-sans/500.css'
 import '@fontsource/plus-jakarta-sans/600.css'
@@ -14,7 +14,7 @@ const demo = import.meta.env.VITE_DEMO_MODE === 'true'
 const configured = !!(import.meta.env.VITE_SUPABASE_URL && import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY)
 const repository = demo ? demoRepository : tripRepository
 
-const icons = { ArrowRight, ArrowUpRight, Calendar, CalendarDays, CalendarPlus, Check, ChevronLeft, ChevronRight, CircleCheck, CircleHelp, Compass, EllipsisVertical, ExternalLink, House, KeyRound, ListChecks, ListPlus, LogIn, LogOut, Mail, Map, MapPin, Navigation, Pencil, Plus, Receipt, RefreshCw, RotateCcw, Save, Trash2, UserPlus, Wallet, X }
+const icons = { ArrowRight, ArrowUpRight, ArrowLeft, Calendar, CalendarDays, CalendarPlus, Check, ChevronLeft, ChevronRight, CircleAlert, CircleCheck, CircleHelp, Compass, EllipsisVertical, ExternalLink, Eye, EyeOff, House, KeyRound, ListChecks, ListPlus, LockKeyhole, LogIn, LogOut, Mail, MailCheck, Map, MapPin, Navigation, Pencil, Plus, Receipt, RefreshCw, RotateCcw, Save, ShieldCheck, Trash2, UserPlus, Wallet, X }
 const refreshIcons = () => requestAnimationFrame(() => createIcons({ icons, attrs: { 'stroke-width': 1.8 } }))
 const categoryPalette = ['#3f6fa3', '#b7791f', '#6b5b95', '#2f7d72', '#a85d6b']
 const daysBetween = (start, end) => {
@@ -33,11 +33,18 @@ window.app = () => ({
   navEntries: [{ page: 'overview', label: 'Overview', icon: 'house' }, { page: 'itinerary', label: 'Itinerary', icon: 'map' }, { page: 'budget', label: 'Budget', icon: 'wallet' }, { page: 'checklist', label: 'Checklist', icon: 'list-checks' }],
   page: 'auth', trip: null, trips: [], itineraries: [], expenses: [], checklists: [], categories: [], selectedDay: '',
   expenseDay: '', expenseCategory: '', loading: true, error: '', toast: '', sheet: '', form: {}, formError: '', saving: false, removing: false, deletingId: '', online: navigator.onLine, requestId: 0, trigger: null, initialForm: '',
-  user: null, authMode: 'login', authEmail: '', authPassword: '', authDisplayName: '', authError: '', authBusy: false, categoryRows: [],
+  user: null, authMode: 'login', authEmail: '', authPassword: '', authConfirm: '', authDisplayName: '', authError: '', authNotice: '', authBusy: false, authShowPassword: false, categoryRows: [],
   money, dateLabel, safeMaps, tripStatus,
+  get authHeading() { return ({ login: 'Selamat datang kembali.', register: 'Buat akun Our Trip.', reset: 'Atur ulang sandi.', 'new-password': 'Buat kata sandi baru.' })[this.authMode] || '' },
+  get authSubheading() { return ({ login: 'Masuk untuk melanjutkan rencana perjalananmu.', register: 'Satu akun untuk semua rencana bersama.', reset: 'Masukkan email akunmu, kami kirim tautan untuk membuat sandi baru.', 'new-password': 'Tentukan kata sandi baru untuk akunmu.' })[this.authMode] || '' },
+  get authNote() { return this.authMode === 'reset' ? 'Kami hanya mengirim tautan aman ke email akunmu. Data perjalanan tetap privat.' : 'Kata sandi minimal 6 karakter. Data perjalanan hanya dapat diakses anggota trip.' },
   get summary() { return this.trip ? budgetSummary(this.trip, this.itineraries, this.expenses) : { actualRemaining: 0, projectedRemaining: 0, percent: null, budget: 0, actual: 0, estimated: 0 } },
   get days() { return this.trip ? daysBetween(this.trip.start_date, this.trip.end_date) : [] },
   get dayItems() { return this.itineraries.filter(item => item.activity_date === this.selectedDay).sort((a, b) => a.start_time.localeCompare(b.start_time) || a.id.localeCompare(b.id)) },
+  dayCount(day) { return this.itineraries.filter(item => item.activity_date === day).length },
+  dayDone(day) { return this.itineraries.filter(item => item.activity_date === day && item.status === 'done').length },
+  dayEstimate(day) { return this.itineraries.filter(item => item.activity_date === day).reduce((n, item) => n + item.estimated_cost, 0) },
+  dayActual(day) { return this.expenses.filter(item => item.expense_date === day).reduce((n, item) => n + item.amount, 0) },
   get checkedCount() { return this.checklists.filter(item => item.is_checked).length },
   get checklistGroups() { return ['Barang bawaan', 'Persiapan', 'Lainnya'].filter(group => this.checklists.some(item => item.group_name === group)) },
   get expenseDates() { return [...new Set(this.expenses.map(item => item.expense_date))].sort().reverse() },
@@ -55,6 +62,19 @@ window.app = () => ({
   activityActual(id) { return this.expenses.filter(item => item.itinerary_id === id).reduce((n, item) => n + item.amount, 0) },
   categoryTotal(index) { return this.expenses.filter(item => item.category === index).reduce((n, item) => n + item.amount, 0) },
   categoryColor(index) { return categoryPalette[index % categoryPalette.length] },
+  selectDay(day) {
+    if (day === this.selectedDay) return
+    this.selectedDay = day
+    this.$nextTick(() => {
+      refreshIcons()
+      const overview = this.$refs.dayOverview
+      const nav = this.$refs.dayNav
+      if (overview && nav && overview.getBoundingClientRect().top < nav.getBoundingClientRect().bottom) {
+        const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+        window.scrollTo({ top: Math.max(0, overview.getBoundingClientRect().top + window.scrollY - nav.offsetHeight - 8), behavior: reduceMotion ? 'auto' : 'smooth' })
+      }
+    })
+  },
   canDeleteTrip(item) { return demo || (!!item.owner_id && item.owner_id === this.user?.id) },
   async init() {
     if (!demo && !supabase) {
@@ -71,7 +91,7 @@ window.app = () => ({
       } catch (error) { this.error = error.message; this.loading = false; return }
       supabase.auth.onAuthStateChange((event, session) => {
         if (event === 'SIGNED_OUT') { this.requestId++; this.user = null; this.trip = null; this.trips = []; this.itineraries = []; this.expenses = []; this.checklists = []; this.categories = []; this.categoryRows = []; this.sheet = ''; this.go('#/auth') }
-        else if (event === 'PASSWORD_RECOVERY') { this.user = session?.user; this.authMode = 'new-password'; this.go('#/auth') }
+        else if (event === 'PASSWORD_RECOVERY') { this.user = session?.user; this.setAuthMode('new-password'); this.go('#/auth') }
         else if (session?.user && this.user?.id !== session.user.id) { this.requestId++; this.trip = null; this.trips = []; this.itineraries = []; this.expenses = []; this.checklists = []; this.categories = []; this.categoryRows = []; this.sheet = ''; this.user = session.user; this.go('#/trips') }
       })
       if (!this.user && !location.hash.startsWith('#/invite/')) history.replaceState(null, '', '#/auth')
@@ -111,9 +131,20 @@ window.app = () => ({
     finally { if (id === this.requestId) { this.loading = false; this.$nextTick(refreshIcons) } }
   },
   reload() { this.navigate() },
+  setAuthMode(mode) {
+    if (this.authBusy) return
+    this.authMode = mode
+    this.authError = ''; this.authNotice = ''
+    this.authPassword = ''; this.authConfirm = ''; this.authShowPassword = false
+  },
   async submitAuth() {
     if (this.authBusy || !supabase) return
-    this.authBusy = true; this.authError = ''
+    this.authError = ''; this.authNotice = ''
+    if (['register', 'new-password'].includes(this.authMode) && this.authPassword !== this.authConfirm) {
+      this.authError = 'Konfirmasi kata sandi belum cocok.'
+      return
+    }
+    this.authBusy = true
     try {
       const email = this.authEmail.trim()
       let response
@@ -122,10 +153,21 @@ window.app = () => ({
       else if (this.authMode === 'register') response = await supabase.auth.signUp({ email, password: this.authPassword, options: { emailRedirectTo: `${location.origin}/#/trips` } })
       else response = await supabase.auth.signInWithPassword({ email, password: this.authPassword })
       if (response.error) throw response.error
-      if (this.authMode === 'new-password') { this.authMode = 'login'; this.notify('Kata sandi berhasil diperbarui.'); this.go('#/trips') }
-      else if (this.authMode === 'reset') this.notify('Tautan reset dikirim. Periksa email Anda.')
-      else if (this.authMode === 'register' && !response.data.session) this.notify('Periksa email untuk verifikasi akun.')
-      else { this.user = response.data.user; this.go('#/trips') }
+      if (this.authMode === 'new-password') {
+        this.user = response.data.user || this.user
+        this.setAuthMode('login')
+        this.notify('Kata sandi berhasil diperbarui.')
+        this.go('#/trips')
+      } else if (this.authMode === 'reset') {
+        this.authPassword = ''
+        this.authNotice = `Tautan reset dikirim ke ${email}. Periksa kotak masuk dan folder spam.`
+      } else if (this.authMode === 'register' && !response.data.session) {
+        this.authPassword = ''; this.authConfirm = ''
+        this.authNotice = `Pendaftaran berhasil. Periksa ${email} untuk verifikasi akun.`
+      } else {
+        this.user = response.data.user
+        this.go('#/trips')
+      }
       this.authPassword = ''
     } catch (error) { this.authError = error.message }
     finally { this.authBusy = false }
